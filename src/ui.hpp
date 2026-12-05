@@ -1,0 +1,100 @@
+#pragma once
+#include "scene.hpp"
+#include <chrono>
+namespace wd {
+enum class Command {
+    None, ChooseDays, Begin, Action, Speed, Pause, Tab, Log, Report,
+    ClosePanel, Restart, Save, Load, OrbitHome, CloseCamera, Motion, Export, Help, Sound, Market, Escape, Pack, Buy, Page, WorkInput, Stop, Switch, Route, Commit, Decision, SentenceType, Supplies, Progress, BuySupply, Upgrades, Install, HealthReport, Schedule, ShopEnter, ShopLeave, ShopShelf, ShopPage, Trade, Permit, Quota, TheftStart, TheftChoice, Facility, Daily, DailyPage, DayReview, Book, Food, PublicTab, SelectInmate, Social, FileIncident, Pantry, SaveSlot, LoadSlot, People, PeopleTab, ChooseTopic, ChooseGood, OfferPrice, Contact, EditEstimate, GoodsPage, SellProperty, SellTab, SaleItem, Console, ConsoleRun, WorldObject, Locker, LockerTab, LockerPage, LockerSelect, HomeAction, RotaSelect, RotaFilter, WorkApply, ApplicationMode, AskWork, SessionMenu, ShopCounter, PersonMenu, MenuScroll, RemoveQueuedActivity, CanteenMenu, SelectDish, CollectTray, SitAtTable, RefuseWork, WorkForm, FormTab, FormPage, FormJob, FormChoice, FormMethod, FileWorkForm, Tutorial, TutorialPlay, TutorialSeek
+};
+inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
+    switch(action) {
+        case HomeAction::Wear: return ActivityOrder{ActivityType::Wear,value};
+        case HomeAction::TakeShower: return ActivityOrder{ActivityType::Shower,value};
+        case HomeAction::CleanSpill: return ActivityOrder{ActivityType::CleanSpill,value};
+        default: return std::nullopt;
+    }
+}
+struct Control { Rect box; Command command{}; int argument{}; };
+enum class Panel { None, Log, Report, Help, Market, Escape, Supplies, Progress, Upgrades, Health, Schedule, Daily, Pantry, SaveMenu, LoadMenu, People, Sell, Console, Locker, Bin, Object, Session, ShopCounter, CanteenMenu, WorkForm, Tutorial };
+inline constexpr std::array<float,6> tutorialBeats{0.f,8.f,18.f,28.f,39.f,52.f};
+struct Screen {
+    int dayChoice=1, speed=1, group=0, scroll=0, focus=-1;
+    bool paused{}, reduced{}, cameraClose{}, muted{}, audioAvailable{};
+    Panel panel{};
+    Tick reviewDay{}; int bookingPage{}, foodPage{}, publicTab{}, inmate=-1; bool noticePause{};
+    std::string daysText="1"; unsigned packed{}; int activityPage{}, route=-1, shopShelf{}, shopPage{}; bool editDays{}, replaceDays{}, deathSentence{};
+    std::array<std::string,8> saveSlots;
+    int confirmSave=-1, peopleTab{}, topic{}, good{}, goodsPage{}, offerPrice=3, saleKind{}, saleItem=-1;
+    bool editEstimate{}, devSpecs{};
+    int lockerTab{}, lockerPage{}, lockerItem=-1, paperJob=-1, objectItem=-1, applicationMode{};
+    bool onlyWork{}, legacyControls{}, extrasMenu{}, tutorialPaused{};
+    float tutorialTime{};
+    std::array<int,3> dishes{-1,-1,-1};
+    Tick formDay=-1;
+    int formTab{}, formPage{}, formJob=-1;
+    std::array<int,serviceJobs> formChoices{};
+    std::string estimateText="0", consoleInput;
+    std::vector<std::string> consoleLines;
+    std::string notice;
+};
+class Interface {
+public:
+    explicit Interface(const std::filesystem::path& asset);
+    void compose(Frame& frame,const Game& game,const Screen& ui,int width,int height,
+                 float mouseX,float mouseY,float endingTime,bool hasSave);
+    void sceneMarkers(Frame& frame,const Game& game,const Screen& ui,float cursorX,float cursorY,float time);
+    Control hit(float x,float y) const;
+    void toggleWorldMenu(int key);
+    bool dismissWorldMenu(float seconds=0.f);
+    bool scrollWorld(float x,float y,int delta);
+    void stepWorldMenu(int delta);
+    const std::vector<Control>& controls() const { return controls_; }
+private:
+    struct Glyph { int x{},y{},w{},h{},left{},top{}; float advance{}; };
+    using Typeface=std::array<Glyph,95>;
+    std::array<Typeface,4> faces_;
+    void rect(Rect box,Ink color);
+    void round(Rect box,float radius,Ink color);
+    void point(float x,float y,float r,Ink color);
+    void polygon(std::initializer_list<std::array<float,2>> points,Ink color);
+    void rule(float x,float y,float width,Ink color);
+    void border(Rect box,Ink color);
+    float label(float x,float baseline,std::string_view words,float size,Ink color,int face=0);
+    float measure(std::string_view words,float size,int face=0) const;
+    std::vector<std::string> wrap(std::string_view words,float size,float width,int face=0) const;
+    void toggle(Rect box,std::string_view label,Command c,int n,bool state);
+    void button(Rect box,std::string_view words,Command command,int n,bool selected=false,bool light=false,bool strong=false);
+    bool bind(Rect box,Command command,int n=0);
+    void header(const Game& game,const Screen& ui,float w);
+    void intake(const Game& game,const Screen& ui,Rect rail,bool hasSave);
+    void care(const Game& game,const Screen& ui,Rect rail);
+    void shop(const Game& game,const Screen& ui,Rect rail);
+    void sharedRoom(const Game& game,const Screen& ui,Rect rail);
+    void lootOptions(const Game& game,float x,float y,float w);
+    void theftOptions(const Game& game,float x,float y,float w);
+    void notes(const Game& game,const Screen& ui,Rect room);
+    void sceneStatus(const Game& game,const Screen& ui,Rect room);
+    void sceneMenus(Frame& frame,const Game& game,const Screen& ui,float time);
+    void peoplePanel(const Game& game,const Screen& ui,Rect b);
+    void tutorial(const Screen& ui,Rect screen);
+    void workForm(const Game& game,const Screen& ui,Rect b);
+    void timetablePaper(const Game& game,const Screen& ui,Rect b);
+    void canteenMenu(const Game& g,const Screen& ui,Rect b);
+    void publicNotices(const Game& g,float width,float y);
+    void lockerPanel(const Game& game,const Screen& ui,Rect b);
+    void inventoryIcon(Rect rect,int category,int item);
+    void salePanel(const Game& game,const Screen& ui,Rect b);
+    void panel(const Game& game,const Screen& ui,Rect room,bool ending);
+    void icon(float x,float y,float size,Ink color,int type);
+    std::vector<UiVertex>* vertices_=nullptr;
+    int atlasWidth_{},atlasHeight_{},fontSize_{};
+    float scale_=1,mouseX_{},mouseY_{},hoverFade_{},hoverAt_{};
+    int hoverPin_=-1, pinned_=-1, suppressed_=-1, menuOffset_{}, menuSize_{}, menuRows_{};
+    float lastMenuHit_{};
+    Rect menuBounds_{};
+    Panel seenPanel_=Panel::None;
+    std::chrono::steady_clock::time_point panelAt_{};
+    int focus_=-1;
+    std::vector<Control> controls_;
+};
+}

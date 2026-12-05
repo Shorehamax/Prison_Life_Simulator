@@ -1,0 +1,755 @@
+# Stable ID | channel | subject | eligibility | tone | text
+begin_key|scene|begin|any|ordinary|I'm Eli. You hear the key twice from in here. Funny what you start counting.
+begin_sky|scene|begin|any|cheerful|Morning. If the window's square of sky is any judge, it might even be a good one.
+begin_clock|scene|begin|any|ordinary|They left me a clock that runs slow. I'd be happier if it ran fast.
+release_light|scene|release|any|cheerful|I thought I'd have a speech. Now all I can think about is how big the sky will be.
+release_book|scene|release|any|ordinary|The book can stay. Someone else might want to start it.
+release_sister|scene|release|any|elated|My sister's going to see me coming a mile off. I won't even try to walk slowly.
+illness_shirt|scene|illness|any|distressed|I put my shirt on this morning. I don't remember it weighing this much.
+illness_floor|scene|illness|any|desperate|Something's wrong. Stay where I can see you, please.
+illness_chill|scene|illness|any|discouraged|The floor feels a long way down just now. I think I'll stand still a bit.
+illness_wait|scene|illness|any|ordinary|Hang on. I had to wait a moment for the room to catch up with me.
+recover_hands|scene|recovery|any|cheerful|My hands are steadier. I keep checking, like they're going to change their minds.
+recover_night|scene|recovery|any|discouraged|It passed. I know it passed. I still want the lamp on for a little while.
+recover_posture|scene|recovery|any|distressed|I can stand again. Give me a moment before you ask me to prove it.
+death_silence|scene|death|any|ordinary|[No reply.]
+meal_toast|offer|meal|receptive|ordinary|Yes. Tell me that's the hard corner. The hard corners are the best bit.
+meal_bread|offer|meal|receptive|cheerful|Bread! My sister says I butter it like I'm plastering a wall.
+meal_first|offer|meal|receptive|distressed|A little at a time. Can I start with the soft part?
+meal_wait|offer|meal|satisfied|ordinary|Leave it covered, if you can. I'm still full from the last one.
+soup_hold|offer|soup|receptive|ordinary|Yes, please. Let me hold the bowl for a minute.
+soup_steam|offer|soup|receptive|cheerful|That smells like the kitchen just before everybody comes home.
+soup_salt|offer|soup|receptive|elated|Salt! Actual salt. I was beginning to think we'd agreed to give it up.
+soup_spill|offer|soup|receptive|desperate|I'll try. My hands won't do what I ask them at the moment.
+soup_cover|offer|soup|satisfied|ordinary|Leave it covered? I can still taste the last bowl.
+soup_listen|offer|soup|worried|distressed|Set it there. I need you to hear what I was saying.
+soup_both|offer|soup|recovering|discouraged|Yesterday I needed both hands for that. Look at me now.
+soup_shake|offer|soup|recovering|cheerful|I still expect the bowl to rattle. Listen. Nothing.
+water_cup|offer|water|receptive|ordinary|Thank you. Leave the handle this way. I've got it.
+water_cold|offer|water|receptive|cheerful|You know what I miss? Water so cold it hurts your teeth. This'll do nicely.
+water_slow|offer|water|receptive|desperate|Just let me get one sip down first.
+water_satisfied|offer|water|satisfied|ordinary|Keep it there. I can reach it if I need it.
+water_recover|offer|water|recovering|discouraged|There. I didn't spill it that time. I was watching.
+tea_warm|offer|tea|receptive|ordinary|Tea, yes. Half the point is having something warm to hold.
+tea_brew|offer|tea|receptive|elated|That's proper tea. I can tell from here. Give it another minute to do its worst.
+tea_satisfied|offer|tea|satisfied|cheerful|I could put my hands around another cup, but there's nowhere to put the tea.
+sleep_quilt|offer|sleep|receptive|ordinary|I'll lie down. If I wake up and ask the time again, tell me anyway.
+sleep_rail|offer|sleep|receptive|distressed|I want to lie down, but if I close my eyes, will you still be here?
+sleep_turn|offer|sleep|receptive|discouraged|I'll face the wall. There's less to think about that way.
+toilet_knock|offer|toilet|receptive|ordinary|Give me a minute, would you? I'll knock when I'm done.
+wash_mirror|offer|wash|receptive|ordinary|A wash would be good. The mirror can keep its opinions to itself.
+brush_sink|offer|brush|receptive|ordinary|I know. I can taste yesterday. It's not a compliment to yesterday.
+clothes_cuff|offer|clothes|receptive|cheerful|Clean cuffs. I didn't know I had such modest dreams.
+blanket_feet|offer|blanket|receptive|ordinary|Down over the feet, please. That's where this room starts getting cold.
+blanket_child|offer|blanket|receptive|discouraged|My sister used to tuck it too tight. I could do with too tight tonight.
+cushion_seam|offer|cushion|receptive|ordinary|Turn the seam away from my back. That little ridge finds me every time.
+bedding_air|offer|bedding|receptive|ordinary|Yes. Let the window get at the damp corner by the wall.
+window_street|offer|open_window|receptive|ordinary|Open it a little? I might hear the street.
+window_air|offer|open_window|receptive|cheerful|There it is. Air that has actually been somewhere.
+window_close|offer|close_window|receptive|ordinary|That'll do. The draught goes straight down the back of my shirt.
+radio_on_song|offer|radio_on|receptive|cheerful|Put it on. There's a song at this hour I nearly know all the words to.
+radio_on_weather|offer|radio_on|receptive|ordinary|Maybe they'll get the weather wrong. I always like checking.
+radio_off_hush|offer|radio_off|receptive|ordinary|Off, please. I was starting to wait for the spaces between words.
+lamp_on_page|offer|lamp_on|receptive|ordinary|Yes. I've been reading the same grey line for ten minutes.
+lamp_off_dusk|offer|lamp_off|receptive|ordinary|Let's see how long the daylight lasts by itself.
+quilt_square|offer|quilt|receptive|ordinary|Corner to corner. My mother would come back just to fix a crooked quilt.
+organize_pencil|offer|organize|receptive|ordinary|The short pencil goes by the book. I know how to find it in the dark there.
+walk_mark|offer|walk|receptive|ordinary|I'll take the long way around the bed. That's a phrase I never thought I'd say.
+walk_lap|offer|walk|receptive|cheerful|If you count laps, make it a generous count.
+stretch_neck|offer|stretch|receptive|ordinary|I'll start with my shoulders. My neck has been keeping something from me.
+read_spine|offer|read|receptive|ordinary|There's a folded corner about halfway through. Someone wanted to come back to it.
+read_joke|offer|read|receptive|cheerful|The detective has misplaced his evidence again. It's becoming personal.
+family_rain|offer|family|receptive|discouraged|My sister wrote three lines about rain. I've read them more than the rest.
+family_flour|offer|family|receptive|cheerful|Her letters smell of the flour tin. How does that even happen?
+letter_shop|offer|letter|receptive|ordinary|I'll ask about the shop. She'll answer that before she answers how she is.
+letter_space|offer|letter|receptive|distressed|Don't read over my shoulder, all right? I need to get it wrong a few times.
+clock_minute|offer|clock|receptive|ordinary|Would you look with me? I keep jumping an hour ahead.
+eyes_shadow|offer|eyes|receptive|ordinary|I can still see the bars when I shut my eyes. They fade if I wait.
+diary_bird|offer|diary|receptive|cheerful|I saw a bird with only one foot on the sill. That's going in.
+diary_page|offer|diary|receptive|discouraged|I'll write the things I didn't say. I don't need to show anyone the page.
+talk_orange|offer|talk|receptive|ordinary|Do you peel an orange all in one strip? My father could. I used to think it was a trick.
+talk_train|offer|talk|receptive|elated|I never told you about the station dog. Sit down. This takes a while.
+alone_look|offer|alone|receptive|ordinary|Thank you. Even with your back turned, it helps that I asked.
+alone_quiet|offer|alone|receptive|distressed|I need a little room around me. I'll tell you when I'm done.
+choose_cover|offer|choose|receptive|ordinary|The blue one, I think. No, the thin one. It's good to change my mind about something.
+choose_map|offer|choose|receptive|cheerful|Let me see the one with the map. I want to start where I know how to get out.
+medical_knock|offer|medical|receptive|discouraged|All right. Will there be a knock first?
+medical_please|offer|medical|receptive|desperate|Yes. Tell them I need someone here. Please say it twice.
+offer_finished|offer|any|busy|ordinary|Give me a minute with this first.
+offer_hands|offer|any|busy|discouraged|My hands are full. Let me put this down.
+offer_later|offer|any|satisfied|ordinary|I'm all right as I am for a bit.
+offer_worried|offer|any|worried|distressed|I can't do that just now. There's too much going on already.
+offer_recover|offer|any|recovering|ordinary|I'll try it. One thing at a time seems to work.
+prompt_water_lips|prompt|hydration|any|ordinary|I keep wetting my lips like that's going to help. Is there any water?
+prompt_water_throat|prompt|hydration|any|distressed|Could you put the cup where I can reach it? It hurts to swallow nothing.
+prompt_water_bed|prompt|hydration|any|desperate|Water. Just a mouthful, please.
+prompt_food_plates|prompt|food|any|ordinary|I thought I heard plates. I've been thinking about supper since then.
+prompt_food_bread|prompt|food|any|distressed|I don't want to talk about food. I want to get a little down.
+prompt_sleep_latch|prompt|sleep|any|ordinary|I keep listening for the latch. Maybe I'd stop if I could just lie down.
+prompt_sleep_words|prompt|sleep|any|distressed|I lost the end of what I was saying. Can I sleep for a while?
+prompt_wash|prompt|washing|any|ordinary|There is a whole day on my face. The basin would sort that out.
+prompt_movement|prompt|movement|any|ordinary|My knees click before I even get up. A few laps might loosen them.
+prompt_company|prompt|companionship|any|discouraged|Say something about outside. Even how long it took you to get here.
+prompt_choice|prompt|autonomy|any|ordinary|Could I pick what we do next? Anything small is fine.
+prompt_quiet|prompt|quiet|any|distressed|Every sound has corners just now. Can it be quiet for a minute?
+prompt_novelty|prompt|novelty|any|ordinary|I know exactly where the fly lands. I could stand for something new.
+prompt_tidy|prompt|tidiness|any|ordinary|The room's smaller when I can't find anything. Is the short pencil still there?
+prompt_family|prompt|family|any|discouraged|I've forgotten which words my sister underlined. I want to see the letter again.
+prompt_privacy|prompt|privacy|any|discouraged|I can feel you looking even with my back turned. A minute alone would help.
+prompt_warm|prompt|warmth|any|ordinary|It's my feet. The rest of me's pretending to be warm.
+prompt_air|prompt|ventilation|any|ordinary|The air's the same air I woke up in. Can we let some of it out?
+prompt_toilet|prompt|toileting|any|ordinary|Would you give me a little privacy by the basin?
+prompt_oral|prompt|oral|any|ordinary|Have I got a toothbrush? I can taste the whole morning.
+prompt_clothes|prompt|clothing|any|ordinary|There's a wet line on the back of my shirt. I'd like something clean.
+prompt_light|prompt|light|any|ordinary|I lost the line again. Is the lamp within reach?
+prompt_time|prompt|time|any|discouraged|Is that the afternoon light, or have I got it backwards?
+prompt_purpose|prompt|purpose|any|discouraged|It'd be good to finish one thing today. Even a page.
+prompt_eyes|prompt|eyes|any|ordinary|The print moves if I stare long enough. I'll shut my eyes a while.
+prompt_posture|prompt|posture|any|ordinary|Something's caught under my shoulder. Could you help with the cushion?
+prompt_bedding|prompt|bedding|any|ordinary|The bottom corner of the blanket is still damp. Air it before I lie down?
+prompt_expression|prompt|expression|any|distressed|I need to get this out somewhere. I don't mind if it's only on paper.
+prompt_plain|prompt|any|any|ordinary|There's a scratch on the sill exactly the shape of a fishhook.
+prompt_square|prompt|any|any|cheerful|The light just made it all the way to the chair. I was rooting for it.
+prompt_bird|prompt|any|any|elated|Did you see it? It landed right there. First bird I've had all week.
+prompt_silence|prompt|any|any|discouraged|[He starts to speak, then looks back toward the window.]
+staff_arrival_one|staff|arrival|any|ordinary|Eli, I'm here. Take your time answering me.
+staff_arrival_two|staff|arrival|any|distressed|Eli? It's the doctor. I'm coming to your side.
+staff_assess_one|staff|assessment|any|ordinary|I've finished checking you. I'll stay long enough to help with one thing.
+staff_assess_two|staff|assessment|any|distressed|I've finished my assessment. Let's start with what we can do here.
+staff_treat_one|staff|treatment|any|ordinary|That's our care for now. Use the call if things change.
+staff_treat_two|staff|treatment|any|discouraged|I'll leave you a little space. Call again if you need me at your side.
+report_approach_one|report|approach|any|ordinary|I was on my way to his room. The duty log records that he stopped responding before I reached him. I had delivered no care on that visit.
+report_approach_two|report|approach|any|ordinary|I was called, but I had not reached his bedside when he died. I took the timing from the duty log.
+report_bedside_one|report|bedside|any|ordinary|I reached his bedside. He stopped responding while my assessment was still in progress. I did not reach the treatment stage.
+report_bedside_two|report|bedside|any|ordinary|I was at his bedside when he stopped responding. My assessment was still under way.
+report_assess_one|report|after_assess|any|ordinary|I reached his bedside and completed my assessment. He stopped responding before I could finish the planned care.
+report_assess_two|report|after_assess|any|ordinary|I had finished assessing him when he stopped responding. The intervention I had planned remained incomplete.
+report_aid_one|report|after_aid|any|ordinary|I completed my assessment and {aid}. He stopped responding after that care was complete, before I had left.
+report_aid_two|report|after_aid|any|ordinary|I {aid} after the assessment. He stopped responding while I was still in the room.
+report_absent_one|report|absent|any|ordinary|I was away from the bedside at the time of death. My account is based on the duty log.
+report_absent_two|report|absent|any|ordinary|I reviewed the duty log for this account. I was not present when he died.
+report_rest_one|report|resting|any|ordinary|The log records that he stopped responding while resting.
+report_rest_two|report|resting|any|ordinary|His last recorded activity was resting.
+report_alone_one|report|alone|any|ordinary|The log records that he stopped responding with no medical staff in the room.
+report_alone_two|report|alone|any|ordinary|The log places his death outside an active bedside visit.
+report_release_one|report|discharge|any|ordinary|I reviewed the duty log at release. It records that he survived to the end of the sentence.
+report_release_two|report|discharge|any|ordinary|I used the duty log to prepare this summary. His release was recorded at sentence expiry.
+nap_accepted|offer|nap|receptive|ordinary|Just a little nap. Don't let me miss the afternoon.
+shower_accepted|offer|shower|receptive|ordinary|Give the pipes a moment. The first water is always cold.
+hands_accepted|offer|hands|receptive|ordinary|There's pencil dust in the lines of my hands.
+floss_accepted|offer|floss|receptive|ordinary|Even the awkward tooth at the back. I know.
+comb_accepted|offer|comb|receptive|ordinary|I still part it on the left. Old habits.
+nail_care_accepted|offer|nail_care|receptive|ordinary|The corner of my thumb keeps catching the quilt.
+socks_accepted|offer|socks|receptive|ordinary|A dry pair would make the whole morning better.
+laundry_accepted|offer|laundry|receptive|ordinary|The cuffs need a proper soak.
+sweep_accepted|offer|sweep|receptive|ordinary|Start by the door. That's where the grit comes in.
+basin_accepted|offer|basin|receptive|ordinary|I can get the ring off while the enamel is wet.
+shoes_accepted|offer|shoes|receptive|ordinary|A bit of work on these and they will last another winter.
+plan_accepted|offer|plan|receptive|ordinary|Let's put dinner on the page before anything else.
+breathe_accepted|offer|breathe|receptive|ordinary|Let me count the breaths myself.
+exercise_accepted|offer|exercise|receptive|ordinary|I'll leave enough room so my elbow misses the shelf.
+daylight_accepted|offer|daylight|receptive|ordinary|I want to see where that cloud goes.
+draw_accepted|offer|draw|receptive|ordinary|My sister will know the street even if I get the roof wrong.
+puzzle_accepted|offer|puzzle|receptive|ordinary|Give me the clue again. Don't tell me the first letter.
+study_accepted|offer|study|receptive|ordinary|One chapter. I'll explain it back when I'm done.
+music_accepted|offer|music|receptive|ordinary|I only know two tunes, but they're mine.
+photo_accepted|offer|photo|receptive|ordinary|She's trying not to laugh in this picture.
+mend_accepted|offer|mend|receptive|ordinary|Hold that cuff up to the light. I can see the loose stitch.
+reflect_accepted|offer|reflect|receptive|ordinary|I did finish one thing yesterday. That counts.
+call_home_accepted|offer|call_home|receptive|ordinary|I want to hear who answers before I say my name.
+skin_care_accepted|offer|skin_care|receptive|ordinary|A little goes a long way. Rub it into the knuckles.
+fruit_accepted|offer|fruit|receptive|ordinary|I'll cut around that bruise. The rest looks good.
+oats_accepted|offer|oats|receptive|ordinary|Let them sit a minute. I like them thick.
+rest_legs_accepted|offer|rest_legs|receptive|ordinary|I'll sit until my legs stop trembling.
+bind_accepted|offer|bind|receptive|ordinary|Let's get those pages back in the right order.
+sort_accepted|offer|sort|receptive|ordinary|Read the care tabs first. Saves a whole load.
+grow_accepted|offer|grow|receptive|ordinary|The little pots dry out faster than you think.
+print_accepted|offer|print|receptive|ordinary|That registration mark should sit right over the cross.
+prompt_stamina_new|prompt|stamina|any|ordinary|Could we sit until my legs feel steady?
+prompt_bowels_new|prompt|bowels|any|ordinary|I'd better have a little time in the bathroom.
+prompt_grooming_new|prompt|grooming|any|ordinary|This bit of hair keeps getting in my eyes.
+prompt_nails_new|prompt|nails|any|ordinary|One more snag and this sheet will have a hole.
+prompt_footwear_new|prompt|footwear|any|ordinary|I can feel the seam right under my heel.
+prompt_focus_new|prompt|focus|any|ordinary|I got to the bottom of that page without taking a word in.
+prompt_confidence_new|prompt|confidence|any|ordinary|Remind me of something I've managed on my own.
+prompt_dexterity_new|prompt|dexterity|any|ordinary|My fingers could use a little careful work.
+prompt_outdoors_new|prompt|outdoors|any|ordinary|I'd like a look at something that moves with the weather.
+prompt_learning_new|prompt|learning|any|ordinary|There's still a chapter I've never tried.
+prompt_skin_new|prompt|skin|any|ordinary|The skin across my knuckles feels tight.
+prompt_rhythm_new|prompt|rhythm|any|ordinary|I'd like to know what comes after breakfast.
+capital_date|scene|death_order|any|ordinary|I heard them say the date. Give me a minute to take it in.
+capital_clock|scene|death_order|any|discouraged|They wrote down the hour too. I wish I hadn't looked.
+capital_hour|scene|deadline_hour|any|ordinary|One hour remains before the scheduled execution.
+capital_last|scene|deadline_quarter|any|ordinary|Fifteen minutes remain before the scheduled execution.
+capital_out|scene|escaped_order|any|ordinary|For days all I could see was that date. Look at the sky.
+capital_air|scene|escaped_order|any|cheerful|Listen to that. Birds. And I'm here to hear them.
+offer_wipe_desk|offer|wipe_desk|receptive|ordinary|The corner by the lamp could use a wipe.
+offer_clean_mirror|offer|clean_mirror|receptive|ordinary|I want to see if that mark is on the glass or on me.
+offer_rinse_cup|offer|rinse_cup|receptive|ordinary|There's a tea stain where my thumb goes.
+offer_scrub_floor|offer|scrub_floor|receptive|ordinary|I'll start with the bit that's always underfoot.
+offer_hang_towel|offer|hang_towel|receptive|ordinary|It won't dry in a heap like that.
+offer_turn_mattress|offer|turn_mattress|receptive|ordinary|Maybe the other side still has a little spring in it.
+offer_sort_drawer|offer|sort_drawer|receptive|ordinary|For once I want to know exactly where everything is.
+offer_count_supplies|offer|count_supplies|receptive|ordinary|I should find out what I have left for the week.
+offer_warm_hands|offer|warm_hands|receptive|ordinary|I can barely feel the tips of my fingers.
+offer_cool_face|offer|cool_face|receptive|ordinary|A cool cloth might take the edge off.
+offer_foot_soak|offer|foot_soak|receptive|ordinary|My heels feel like they belong to somebody else.
+offer_hand_stretch|offer|hand_stretch|receptive|ordinary|I'll open each hand slowly. The right one always takes longer.
+offer_balance|offer|balance|receptive|ordinary|I'll see if I can keep my weight even.
+offer_wall_push|offer|wall_push|receptive|ordinary|A few slow ones. I'm here all afternoon.
+offer_ear_rest|offer|ear_rest|receptive|ordinary|Even the room has a hum. I want to hear it settle.
+offer_lie_awake|offer|lie_awake|receptive|ordinary|I'll lie still for a while and see what my back says.
+offer_watch_clouds|offer|watch_clouds|receptive|ordinary|That patch over the roof keeps changing shape.
+offer_read_aloud|offer|read_aloud|receptive|ordinary|I wonder if the words will sound different out loud.
+offer_origami|offer|origami|receptive|ordinary|I used to make one from the back of an envelope.
+offer_shadow_shapes|offer|shadow_shapes|receptive|ordinary|Let's see if my hands remember how to make a rabbit.
+offer_recall_song|offer|recall_song|receptive|ordinary|I remember the tune. The second verse is anyone's guess.
+offer_make_calendar|offer|make_calendar|receptive|ordinary|I can give each day a square of its own.
+offer_memory_game|offer|memory_game|receptive|ordinary|I'll try to name everything in the drawer before opening it.
+offer_copy_poem|offer|copy_poem|receptive|ordinary|One line at a time. I want to get the pauses right.
+offer_story_draft|offer|story_draft|receptive|ordinary|I have an opening. I have no idea what happens next.
+offer_practice_letter|offer|practice_letter|receptive|ordinary|I'd like to hear how it sounds before anybody else does.
+offer_family_list|offer|family_list|receptive|ordinary|I want to put down the little things before I forget them.
+offer_personal_check|offer|personal_check|receptive|ordinary|Let me take a moment and find the right word for it.
+offer_chat_door|offer|chat_door|receptive|ordinary|Even a quick hello would do me some good.
+offer_slow_sip|offer|slow_sip|receptive|ordinary|Just a mouthful. I'll leave the rest in the cup.
+offer_kitchen|offer|kitchen|receptive|ordinary|I'll put the measured portions on the trays.
+offer_tailor|offer|tailor|receptive|ordinary|Give me the patch that fits and I can finish the seam.
+offer_dispatch|offer|dispatch|receptive|ordinary|I like seeing a whole shelf of letters ready to go.
+offer_stockroom|offer|stockroom|receptive|ordinary|The ledger should tell us which crate to open.
+offer_repair|offer|repair|receptive|ordinary|A good bench and a careful look are enough to start.
+offer_yard_work|offer|yard_work|receptive|ordinary|I'll take the light bins first and keep the walkway clear.
+offer_blanket_off|offer|blanket_off|receptive|ordinary|Fold back the blanket.
+offer_curtain_on|offer|curtain_on|receptive|ordinary|Close the privacy curtain.
+offer_curtain_off|offer|curtain_off|receptive|ordinary|Open the privacy curtain.
+offer_fan_on|offer|fan_on|receptive|ordinary|Start the fan.
+offer_fan_off|offer|fan_off|receptive|ordinary|Stop the fan.
+offer_heater_on|offer|heater_on|receptive|ordinary|Turn on the heater.
+offer_heater_off|offer|heater_off|receptive|ordinary|Turn off the heater.
+offer_ceiling_on|offer|ceiling_on|receptive|ordinary|Turn on the ceiling light.
+offer_ceiling_off|offer|ceiling_off|receptive|ordinary|Turn off the ceiling light.
+awake_1|scene|cannot_sleep|any|ordinary|I can lie down for a while. I don't think I'll actually drift off.
+awake_2|scene|cannot_sleep|any|cheerful|I'm comfortable enough. Sleep can come when it wants to.
+awake_3|scene|cannot_sleep|any|discouraged|My body's ready to lie down and my mind won't leave the room.
+awake_4|scene|cannot_sleep|any|distressed|I tried closing my eyes. Let me just lie still for a minute.
+work_aid_1|scene|work_emergency|any|ordinary|Tell the doctor where I am. I'll wait right here.
+work_aid_2|scene|work_emergency|any|distressed|I need someone to come to the workroom. I don't think I should stand up.
+work_aid_3|scene|work_emergency|any|discouraged|Can they come here? I can wait by the bench.
+work_aid_4|scene|work_emergency|any|desperate|Please get the doctor. I can't get back by myself.
+work_stop_1|scene|work_stopped|any|ordinary|I'm calling it here. I need to get back to the cell.
+work_stop_2|scene|work_stopped|any|distressed|I can't keep going like this. Somebody take over for me.
+work_stop_3|scene|work_stopped|any|discouraged|I wanted to finish it. I need to look after myself first.
+work_stop_4|scene|work_stopped|any|desperate|I'm done. I need to stop right now.
+awake_end_1|scene|awake_end|any|ordinary|I stayed awake, but my shoulders feel better for lying still.
+awake_end_2|scene|awake_end|any|cheerful|I heard the room the whole time. That was still a nice break.
+awake_end_3|scene|awake_end|any|discouraged|I never got beyond closing my eyes. I'll try again when I'm ready.
+awake_end_4|scene|awake_end|any|distressed|I couldn't drift off. Let me sit up and try something quieter.
+work_depart_1|scene|shift_depart|any|ordinary|I'm ready. It feels good to leave the same four walls for a bit.
+work_depart_2|scene|shift_depart|any|cheerful|A day's work sounds better when I can see where I'm going.
+work_depart_3|scene|shift_depart|any|discouraged|Give me a second to stand up. I'll follow you.
+work_depart_4|scene|shift_depart|any|distressed|I'm going to take the walk slowly and see how I feel at the other end.
+work_arrive_1|scene|shift_arrive|any|ordinary|Let me get my bearings. Where's the first batch?
+work_arrive_2|scene|shift_arrive|any|cheerful|There's enough light to see my hands in here. I like that.
+work_arrive_3|scene|shift_arrive|any|discouraged|One thing at a time. I can get through the first piece.
+work_arrive_4|scene|shift_arrive|any|distressed|I'd like to see what comes first before I pick anything up.
+work_home_1|scene|shift_home|any|ordinary|Back again. I always forget how the room sounds without other people in it.
+work_home_2|scene|shift_home|any|cheerful|I think I'll remember a few things from today when I lie down.
+work_home_3|scene|shift_home|any|discouraged|It's good to have a familiar place to sit.
+work_home_4|scene|shift_home|any|distressed|Give me a minute to get used to being back here.
+care_alt_0|offer_expanded|water|receptive|ordinary|Would you set the cup right here? I'll hold it with both hands.
+care_alt_1|offer_expanded|water|receptive|cheerful|Good timing. I'll take a drink before I get back to this.
+care_alt_2|offer_expanded|water|receptive|discouraged|I should have asked for that a while ago. Thank you.
+care_alt_3|offer_expanded|water|receptive|distressed|Give me a moment to swallow before I say anything else.
+care_alt_4|offer_expanded|water|satisfied|ordinary|I still feel all right from the last cup. Leave it for later.
+care_alt_5|offer_expanded|water|satisfied|cheerful|I'll have some when I need it. My mouth feels fine now.
+care_alt_6|offer_expanded|water|satisfied|discouraged|I've only just had a drink. Give me a little time.
+care_alt_7|offer_expanded|water|satisfied|distressed|I'd rather leave the water for a moment. I've had enough.
+care_alt_8|offer_expanded|water|recovering|ordinary|I'll try a few mouthfuls and see how they feel.
+care_alt_9|offer_expanded|water|recovering|cheerful|I think I can keep a steady hand on the cup now.
+care_alt_10|offer_expanded|water|recovering|discouraged|Let me take a few sips without getting up.
+care_alt_11|offer_expanded|water|recovering|distressed|Could you leave it close? I might need more in a minute.
+care_alt_12|offer_expanded|meal|receptive|ordinary|Leave the tray where I can get both elbows around it.
+care_alt_13|offer_expanded|meal|receptive|cheerful|That smells like an actual meal. I'll sit down for it.
+care_alt_14|offer_expanded|meal|receptive|discouraged|I'll start with a little and work my way across the tray.
+care_alt_15|offer_expanded|meal|receptive|distressed|I want to eat. I just need a moment to get settled first.
+care_alt_16|offer_expanded|meal|satisfied|ordinary|I can still feel the last meal. Save the tray for later.
+care_alt_17|offer_expanded|meal|satisfied|cheerful|I ate enough earlier. I'll ask when I'm hungry again.
+care_alt_18|offer_expanded|meal|satisfied|discouraged|Could we keep the food covered for now? I'm full.
+care_alt_19|offer_expanded|meal|recovering|ordinary|I think I can finish a little more of this one.
+care_alt_20|offer_expanded|meal|recovering|cheerful|I'd forgotten what it felt like to look forward to a tray.
+care_alt_21|offer_expanded|soup|receptive|ordinary|Can I set the bowl down between sips? It's warmer than I expected.
+care_alt_22|offer_expanded|soup|receptive|cheerful|I'll have the broth first. That ought to warm my hands too.
+care_alt_23|offer_expanded|soup|receptive|discouraged|Leave the spoon there. The broth will do to start.
+care_alt_24|offer_expanded|soup|satisfied|ordinary|Could you save the soup for later? I'll enjoy it more then.
+care_alt_25|offer_expanded|sleep|receptive|ordinary|I'll stretch out and see whether I can get comfortable.
+care_alt_26|offer_expanded|sleep|receptive|cheerful|A few hours in bed sounds about right. Let the room go on without me.
+care_alt_27|offer_expanded|sleep|receptive|discouraged|I don't have much day left in me. Keep the light low if you can.
+care_alt_28|offer_expanded|sleep|receptive|distressed|I need to let my head settle somewhere. I'll try the bed.
+care_alt_29|offer_expanded|nap|receptive|ordinary|Give me a few minutes. I think I can drift off.
+care_alt_30|offer_expanded|nap|receptive|cheerful|I'll take the short rest while I can get it.
+care_alt_31|offer_expanded|nap|receptive|discouraged|I could use the quiet, even if I don't sleep for long.
+care_alt_32|offer_expanded|toilet|receptive|ordinary|I'll see whether I can go. Give me a little privacy.
+care_alt_33|offer_expanded|toilet|receptive|discouraged|I'd rather get it over with before I try anything else.
+care_alt_34|offer_expanded|toilet|receptive|distressed|Thank you. I need a moment by myself for this.
+care_alt_35|offer_expanded|walk|receptive|ordinary|I'll make a circuit and see how my legs feel at the end.
+care_alt_36|offer_expanded|walk|receptive|cheerful|I think I'll take the long way around the bed this time.
+care_alt_37|offer_expanded|walk|receptive|discouraged|A few slow laps are something I can do.
+care_alt_38|offer_expanded|walk|receptive|distressed|I'll take it easy. I just need to move a little.
+care_alt_39|offer_expanded|medical|receptive|ordinary|Could you tell them what I was doing when I started feeling worse?
+care_alt_40|offer_expanded|medical|receptive|discouraged|I don't know how to describe it yet. I'll try when they get here.
+care_alt_41|offer_expanded|medical|receptive|distressed|Please ask them to come when they can. I could use somebody here.
+care_event_0|reaction|tray_open|any|ordinary|I'll sit here for it. It's steadier with the tray down.
+care_event_1|reaction|tray_open|any|cheerful|The plate's warm. I'll take that as a good sign.
+care_event_2|reaction|tray_open|any|discouraged|There. I've got the spoon. Give me a minute.
+care_event_3|reaction|tray_open|any|distressed|I can manage a little if I go slowly.
+care_event_4|reaction|tray_open|any|ordinary|I'll start at this end while it's still warm.
+care_event_5|reaction|tray_open|any|cheerful|I'd forgotten how good it feels to sit down to a meal.
+care_event_6|reaction|tray_finish|any|ordinary|That's the last of it. I'll put the spoon down.
+care_event_7|reaction|tray_finish|any|cheerful|Nothing left but a few crumbs. That hit the spot.
+care_event_8|reaction|tray_finish|any|discouraged|I thought I'd leave some, but I got through it.
+care_event_9|reaction|tray_finish|any|distressed|I finished the portion. I'm going to sit here a little longer.
+care_event_10|reaction|tray_finish|any|ordinary|The plate's clear. Give me a second before I get up.
+care_event_11|reaction|tray_finish|any|cheerful|That will tide me over for a while.
+care_event_12|reaction|tap_on|any|ordinary|The tap catches for a second before the water comes.
+care_event_13|reaction|tap_on|any|cheerful|There it is. It feels good just hearing it run.
+care_event_14|reaction|tap_on|any|discouraged|It's cold, but it will do.
+care_event_15|reaction|tap_on|any|distressed|One splash at a time. I don't want to make myself dizzy.
+care_event_16|reaction|tap_on|any|ordinary|I'll let it run for a moment and cup some in my hands.
+care_event_17|reaction|tap_on|any|cheerful|The basin's finally doing something useful today.
+care_event_18|reaction|dried_face|any|ordinary|The towel goes back here. My face feels much better.
+care_event_19|reaction|dried_face|any|cheerful|I feel a bit more awake after that.
+care_event_20|reaction|dried_face|any|discouraged|At least I've got the grit off. I'll hang this up.
+care_event_21|reaction|dried_face|any|distressed|The water helped a little. I'm glad that's done.
+care_event_22|reaction|dried_face|any|ordinary|I missed a damp spot by my sleeve. I'll get it before I go.
+care_event_23|reaction|dried_face|any|cheerful|Fresh face and a towel back on the hook. That's better.
+care_event_24|reaction|toilet_empty|any|ordinary|Nothing came this time. I'll get up in a minute.
+care_event_25|reaction|toilet_empty|any|cheerful|It was worth trying. I can get on with the day.
+care_event_26|reaction|toilet_empty|any|discouraged|I thought I needed to go. Nothing happened.
+care_event_27|reaction|toilet_empty|any|distressed|I still feel uncomfortable. Give me a moment.
+care_event_28|reaction|toilet_empty|any|ordinary|I'll try again later when there's more of an urge.
+care_event_29|reaction|toilet_empty|any|discouraged|That was just a try. I might need to come back.
+care_event_30|reaction|toilet_urine|any|ordinary|That took the pressure off. I'll get up slowly.
+care_event_31|reaction|toilet_urine|any|cheerful|That's easier. I can stand without shifting around.
+care_event_32|reaction|toilet_urine|any|discouraged|I managed to go. It took me a little while.
+care_event_33|reaction|toilet_urine|any|distressed|I'm relieved I could go. I'll take my time getting up.
+care_event_34|reaction|toilet_urine|any|ordinary|Just a pee. I'll wash up when I'm on my feet.
+care_event_35|reaction|toilet_urine|any|cheerful|I can stop thinking about the bathroom for a bit.
+care_event_36|reaction|toilet_stool|any|ordinary|I moved my bowels. I'm going to get up slowly.
+care_event_37|reaction|toilet_stool|any|cheerful|That eased my stomach a fair bit.
+care_event_38|reaction|toilet_stool|any|discouraged|I've been waiting for that all day.
+care_event_39|reaction|toilet_stool|any|distressed|I managed to go. Could you give me a little longer?
+care_event_40|reaction|toilet_stool|any|ordinary|My belly feels less tight now.
+care_event_41|reaction|toilet_stool|any|cheerful|The ache was starting to get to me. This is a relief.
+care_event_42|reaction|toilet_both|any|ordinary|I managed both. Leave me a moment to get myself together.
+care_event_43|reaction|toilet_both|any|cheerful|That feels a lot more comfortable. I'll flush in a second.
+care_event_44|reaction|toilet_both|any|discouraged|I needed that more than I thought.
+care_event_45|reaction|toilet_both|any|distressed|I'm all right. I just need a moment before I stand.
+care_event_46|reaction|toilet_both|any|ordinary|I'm done here. Let me put things back in order.
+care_event_47|reaction|toilet_both|any|cheerful|A bathroom stop really can turn the whole morning around.
+care_event_48|reaction|shirt_found|any|ordinary|Here's the clean one. I'll get it unfolded.
+care_event_49|reaction|shirt_found|any|cheerful|This one still has the fold down the middle.
+care_event_50|reaction|shirt_found|any|discouraged|I thought the shelf was empty. There it is.
+care_event_51|reaction|shirt_found|any|distressed|I have it. I'll take my time with the sleeves.
+care_event_52|reaction|shirt_found|any|ordinary|I can tell the front by the seam at the neck.
+care_event_53|reaction|shirt_found|any|cheerful|A fresh shirt feels like a real change of scene sometimes.
+care_event_54|reaction|shirt_on|any|ordinary|Both sleeves are through. I'll put the old one in the basket.
+care_event_55|reaction|shirt_on|any|cheerful|No damp collar. That's a good start.
+care_event_56|reaction|shirt_on|any|discouraged|It sits better across the shoulders than the other one.
+care_event_57|reaction|shirt_on|any|distressed|Give me a moment to straighten it. I'm nearly done.
+care_event_58|reaction|shirt_on|any|ordinary|I'll pull the hem down before I close the cabinet.
+care_event_59|reaction|shirt_on|any|cheerful|That feels better already. I'll leave the old shirt for laundry.
+apple_start_a|reaction|apple_open|any|ordinary|I'll give the apple a turn and start with this side.
+apple_start_b|reaction|apple_open|any|cheerful|That skin still has a little shine to it. It looks good.
+apple_start_c|reaction|apple_open|any|discouraged|I can manage a few bites of that.
+apple_end_a|reaction|apple_finish|any|ordinary|Just the core left. I'll put it back on the tray.
+apple_end_b|reaction|apple_finish|any|cheerful|I'd forgotten how loud a crisp apple can be in a quiet room.
+apple_end_c|reaction|apple_finish|any|discouraged|A little fruit was enough for now.
+oats_start_a|reaction|oats_open|any|ordinary|I'll stir the oats first. The middle's still hot.
+oats_start_b|reaction|oats_open|any|cheerful|Something warm in a bowl. That's what I wanted.
+oats_start_c|reaction|oats_open|any|discouraged|Leave me the bowl and I'll work through it slowly.
+oats_end_a|reaction|oats_finish|any|ordinary|I got the last spoonful. The bowl can go now.
+oats_end_b|reaction|oats_finish|any|cheerful|That warmed me up better than pacing the room.
+oats_end_c|reaction|oats_finish|any|discouraged|I'm glad I took the time to finish it.
+hands_dry_a|reaction|dried_hands|any|ordinary|Let me dry between my fingers. I'll put the towel back.
+hands_dry_b|reaction|dried_hands|any|cheerful|That feels much better. No grit in my palms now.
+hands_dry_c|reaction|dried_hands|any|discouraged|My hands are clean. I'm going to leave the rest for later.
+hands_dry_d|reaction|dried_hands|any|distressed|The cold water helped. Give me a second to finish drying.
+meal_pause_1|reaction|meal_left|any|ordinary|I left some on the tray. I'll stop there for now.
+meal_pause_2|reaction|meal_left|any|cheerful|A few bites was enough for the moment. The rest can wait.
+meal_pause_3|reaction|meal_left|any|discouraged|I managed a little. I'll have to leave the rest.
+wash_pause_1|reaction|wash_stopped|any|ordinary|I'll leave the wash there for now. The tap's off.
+wash_pause_2|reaction|wash_stopped|any|discouraged|I got as far as opening the tap. My face can wait a bit.
+wash_pause_3|reaction|wash_stopped|any|distressed|I'll stop a moment. I haven't had the rinse yet.
+wardrobe_pause_1|reaction|shirt_stopped|any|ordinary|I'll leave the clean shirt for later. I still have the old one on.
+wardrobe_pause_2|reaction|shirt_stopped|any|cheerful|I'll come back to the clean shirt later.
+wardrobe_pause_3|reaction|shirt_stopped|any|discouraged|I didn't get as far as changing. Let me leave it for now.
+routine_sleep_a|reaction|sleep_start|any|ordinary|I can feel the mattress take my weight.
+routine_sleep_b|reaction|sleep_done|any|ordinary|I'll pull the cover up and stop counting the minutes.
+routine_nap_a|reaction|nap_start|any|ordinary|I'll just turn the pillow to the cool side.
+routine_nap_b|reaction|nap_done|any|ordinary|A short doze is all I need for now.
+routine_lie_awake_a|reaction|lie_awake_start|any|ordinary|I can feel the edge of the mattress against my shoulder.
+routine_lie_awake_b|reaction|lie_awake_done|any|ordinary|I'll watch the ceiling a little longer.
+routine_rest_legs_a|reaction|rest_legs_start|any|ordinary|I'll get my heels off the floor for a bit.
+routine_rest_legs_b|reaction|rest_legs_done|any|ordinary|That's easier on the backs of my legs.
+routine_blanket_a|reaction|blanket_start|any|ordinary|This corner always slips if I don't catch it first.
+routine_blanket_b|reaction|blanket_done|any|ordinary|There. The cover reaches my feet now.
+routine_cushion_a|reaction|cushion_start|any|ordinary|I'll turn the thicker side under my shoulder.
+routine_cushion_b|reaction|cushion_done|any|ordinary|That side's got a little more shape to it.
+routine_bedding_a|reaction|bedding_start|any|ordinary|I'll raise the edge so some air gets underneath.
+routine_bedding_b|reaction|bedding_done|any|ordinary|I'll leave the covers loose on the mattress.
+routine_quilt_a|reaction|quilt_start|any|ordinary|I can line the corners up on the bed.
+routine_quilt_b|reaction|quilt_done|any|ordinary|It should stay folded if I put the heavy side down.
+routine_turn_mattress_a|reaction|turn_mattress_start|any|ordinary|I'll lift the near edge first.
+routine_turn_mattress_b|reaction|turn_mattress_done|any|ordinary|The other side feels firmer already.
+routine_eyes_a|reaction|eyes_start|any|ordinary|I'll close the book before I shut my eyes.
+routine_eyes_b|reaction|eyes_done|any|ordinary|My eyes can stop chasing the print for a minute.
+routine_ear_rest_a|reaction|ear_rest_start|any|ordinary|I'll sit here and listen for the sound between sounds.
+routine_ear_rest_b|reaction|ear_rest_done|any|ordinary|The room's easier to be in when I stop bracing for noise.
+routine_read_a|reaction|read_start|any|ordinary|I'll open at the fold in the old page.
+routine_read_b|reaction|read_done|any|ordinary|I'll keep my finger here while I turn the page.
+routine_read_aloud_a|reaction|read_aloud_start|any|ordinary|I want to hear where this sentence makes me breathe.
+routine_read_aloud_b|reaction|read_aloud_done|any|ordinary|That last line reads better out loud.
+routine_choose_a|reaction|choose_start|any|ordinary|The thinner one might be better today.
+routine_choose_b|reaction|choose_done|any|ordinary|I'll take this one and leave the rest where they are.
+routine_family_a|reaction|family_start|any|ordinary|There's a crease where she folded it the first time.
+routine_family_b|reaction|family_done|any|ordinary|I'll smooth the letter out so I can read the bottom.
+routine_photo_a|reaction|photo_start|any|ordinary|The corner of the photograph has gone soft.
+routine_photo_b|reaction|photo_done|any|ordinary|I still remember whose hand was on the camera.
+routine_letter_a|reaction|letter_start|any|ordinary|I'll leave room to fold it when I've finished.
+routine_letter_b|reaction|letter_done|any|ordinary|I'll fold it along the lines where it will fit the envelope.
+routine_diary_a|reaction|diary_start|any|ordinary|I'll set the date down before I forget it.
+routine_diary_b|reaction|diary_done|any|ordinary|I can close the diary on that thought now.
+routine_plan_a|reaction|plan_start|any|ordinary|I'll give the next thing its own line.
+routine_plan_b|reaction|plan_done|any|ordinary|That's a plan I can actually come back to.
+routine_draw_a|reaction|draw_start|any|ordinary|A light line first. I can put the darker ones over it.
+routine_draw_b|reaction|draw_done|any|ordinary|I can see what I meant to draw now.
+routine_puzzle_a|reaction|puzzle_start|any|ordinary|I'll try the shorter word down the side first.
+routine_puzzle_b|reaction|puzzle_done|any|ordinary|That letter opens another square. I hadn't seen it.
+routine_study_a|reaction|study_start|any|ordinary|I want to work it out before I look at the answer.
+routine_study_b|reaction|study_done|any|ordinary|I'll mark this page so I can come back to it.
+routine_origami_a|reaction|origami_start|any|ordinary|I'll press the fold with my thumbnail.
+routine_origami_b|reaction|origami_done|any|ordinary|It turned out looking a bit more like a bird than I expected.
+routine_make_calendar_a|reaction|make_calendar_start|any|ordinary|Four straight lines and the week will fit.
+routine_make_calendar_b|reaction|make_calendar_done|any|ordinary|I'll mark today in the corner before I put it away.
+routine_copy_poem_a|reaction|copy_poem_start|any|ordinary|I'll keep the book open with one hand while I copy the line.
+routine_copy_poem_b|reaction|copy_poem_done|any|ordinary|I copied the last line twice before it looked right.
+routine_story_draft_a|reaction|story_draft_start|any|ordinary|I'll leave as much room for crossings-out as for words.
+routine_story_draft_b|reaction|story_draft_done|any|ordinary|The middle still needs work. I have a page to come back to.
+routine_family_list_a|reaction|family_list_start|any|ordinary|I'll start with the things that still come back clearly.
+routine_family_list_b|reaction|family_list_done|any|ordinary|I wrote down the ones I don't want to lose.
+routine_sort_drawer_a|reaction|sort_drawer_start|any|ordinary|I'll put the things I need every day right at the front.
+routine_sort_drawer_b|reaction|sort_drawer_done|any|ordinary|I can shut the drawer without catching anything now.
+routine_organize_a|reaction|organize_start|any|ordinary|I'll start with the small things scattered by the lamp.
+routine_organize_b|reaction|organize_done|any|ordinary|Everything I picked up has a spot again.
+routine_count_supplies_a|reaction|count_supplies_start|any|ordinary|I'll move each piece over once I've counted it.
+routine_count_supplies_b|reaction|count_supplies_done|any|ordinary|I know what I have for tomorrow now.
+routine_wipe_desk_a|reaction|wipe_desk_start|any|ordinary|I'll start at the corners and work the crumbs inward.
+routine_wipe_desk_b|reaction|wipe_desk_done|any|ordinary|The paper won't catch on that patch anymore.
+routine_brush_a|reaction|brush_start|any|ordinary|I'll squeeze a little onto the bristles.
+routine_brush_b|reaction|brush_done|any|ordinary|I'll rinse the brush and leave it to dry.
+routine_floss_a|reaction|floss_start|any|ordinary|I'll unwind enough for both hands.
+routine_floss_b|reaction|floss_done|any|ordinary|I'll throw the used piece away before I leave the basin.
+routine_comb_a|reaction|comb_start|any|ordinary|I'll start with the hair by my ear.
+routine_comb_b|reaction|comb_done|any|ordinary|At least most of it lies flat now.
+routine_nail_care_a|reaction|nail_care_start|any|ordinary|I'll hold this hand still against the edge of the desk.
+routine_nail_care_b|reaction|nail_care_done|any|ordinary|The corner doesn't catch when I run my thumb over it now.
+routine_socks_a|reaction|socks_start|any|ordinary|I'll sit down to get the clean pair on.
+routine_socks_b|reaction|socks_done|any|ordinary|The seam's sitting straight across the toes.
+routine_laundry_a|reaction|laundry_start|any|ordinary|I'll work the cuffs in the basin first.
+routine_laundry_b|reaction|laundry_done|any|ordinary|The shirt's wrung out. It can finish drying on the line.
+routine_basin_a|reaction|basin_start|any|ordinary|I'll wipe around the rim before I reach the drain.
+routine_basin_b|reaction|basin_done|any|ordinary|There's less grit at the bottom of the bowl now.
+routine_clean_mirror_a|reaction|clean_mirror_start|any|ordinary|The streak is on the glass. I can reach that.
+routine_clean_mirror_b|reaction|clean_mirror_done|any|ordinary|I can see the top corner without the streak now.
+routine_rinse_cup_a|reaction|rinse_cup_start|any|ordinary|I'll turn the cup sideways and let the water run across the rim.
+routine_rinse_cup_b|reaction|rinse_cup_done|any|ordinary|There's no tea left in the bottom.
+routine_hang_towel_a|reaction|hang_towel_start|any|ordinary|I'll make sure it's hanging by more than one corner.
+routine_hang_towel_b|reaction|hang_towel_done|any|ordinary|Air can get to both sides now.
+routine_cool_face_a|reaction|cool_face_start|any|ordinary|I'll fold the cold cloth over once before I hold it against my face.
+routine_cool_face_b|reaction|cool_face_done|any|ordinary|The cool patch feels good. I'll put the cloth down now.
+routine_skin_care_a|reaction|skin_care_start|any|ordinary|I'll use a little on each knuckle and put the lid back.
+routine_skin_care_b|reaction|skin_care_done|any|ordinary|My hands don't pull as much when I close them now.
+routine_shower_a|reaction|shower_start|any|ordinary|I'll hang the towel outside the spray.
+routine_shower_b|reaction|shower_done|any|ordinary|I'll turn off the water before I reach for the towel.
+routine_foot_soak_a|reaction|foot_soak_start|any|ordinary|I'll try one foot first and see how warm it is.
+routine_foot_soak_b|reaction|foot_soak_done|any|ordinary|My feet feel looser. I'll dry them before I get up.
+routine_shoes_a|reaction|shoes_start|any|ordinary|I'll start where the dirt gets trapped by the sole.
+routine_shoes_b|reaction|shoes_done|any|ordinary|The brush got most of it out of the stitching.
+routine_sweep_a|reaction|sweep_start|any|ordinary|I'll bring the dust toward one corner so it doesn't keep moving.
+routine_sweep_b|reaction|sweep_done|any|ordinary|That covers the patch where I usually stand.
+routine_scrub_floor_a|reaction|scrub_floor_start|any|ordinary|I'll kneel on the folded cloth and work in short strokes.
+routine_scrub_floor_b|reaction|scrub_floor_done|any|ordinary|The floor needs a minute to dry where I finished.
+routine_warm_hands_a|reaction|warm_hands_start|any|ordinary|It's strongest if I hold my palms just here.
+routine_warm_hands_b|reaction|warm_hands_done|any|ordinary|I can feel the tips of my fingers again.
+routine_walk_a|reaction|walk_start|any|ordinary|I'll let my arms swing and take the long way past the bed.
+routine_walk_b|reaction|walk_done|any|ordinary|That got me out of the same corner for a while.
+routine_stretch_a|reaction|stretch_start|any|ordinary|I'll plant my feet on the mat and reach up slowly.
+routine_stretch_b|reaction|stretch_done|any|ordinary|I can drop my shoulders a little further now.
+routine_exercise_a|reaction|exercise_start|any|ordinary|I'll spread the mat out before I start the first set.
+routine_exercise_b|reaction|exercise_done|any|ordinary|That's the last set. I'll take a breath before I move the mat.
+routine_wall_push_a|reaction|wall_push_start|any|ordinary|I'll put both palms at the same height.
+routine_wall_push_b|reaction|wall_push_done|any|ordinary|That's enough reps. I'll take my hands off the wall slowly.
+routine_balance_a|reaction|balance_start|any|ordinary|I'll fix my eyes on a spot and lift one foot.
+routine_balance_b|reaction|balance_done|any|ordinary|The second side went better than I thought.
+routine_hand_stretch_a|reaction|hand_stretch_start|any|ordinary|I'll draw the fingers back one at a time.
+routine_hand_stretch_b|reaction|hand_stretch_done|any|ordinary|My hand opens a little easier on that side now.
+routine_breathe_a|reaction|breathe_start|any|ordinary|I'll sit with both hands where I can feel my ribs move.
+routine_breathe_b|reaction|breathe_done|any|ordinary|My breathing has slowed a little. I'll sit for one more breath.
+routine_daylight_a|reaction|daylight_start|any|ordinary|I'll turn the seat so I can see the bottom of the window.
+routine_daylight_b|reaction|daylight_done|any|ordinary|I want to remember how light this corner gets.
+routine_watch_clouds_a|reaction|watch_clouds_start|any|ordinary|I'll see which way the clouds cross the bars.
+routine_watch_clouds_b|reaction|watch_clouds_done|any|ordinary|That one's changed its shape since I first looked.
+routine_clock_a|reaction|clock_start|any|ordinary|I can read the minute hand from here.
+routine_clock_b|reaction|clock_done|any|ordinary|I'll remember where it was when I looked.
+routine_shadow_shapes_a|reaction|shadow_shapes_start|any|ordinary|I'll see which hand makes the clearest shadow.
+routine_shadow_shapes_b|reaction|shadow_shapes_done|any|ordinary|That almost looked like wings when I opened my fingers.
+routine_memory_game_a|reaction|memory_game_start|any|ordinary|I'll turn the cards over after I look at the pictures.
+routine_memory_game_b|reaction|memory_game_done|any|ordinary|I got the middle pair without turning it back over.
+routine_mend_a|reaction|mend_start|any|ordinary|I'll hold the two edges together before I pull the thread.
+routine_mend_b|reaction|mend_done|any|ordinary|The seam stays together when I pull on it gently.
+routine_music_a|reaction|music_start|any|ordinary|I'll cup the harmonica with both hands so the note carries.
+routine_music_b|reaction|music_done|any|ordinary|This end of it still plays a little sharp.
+routine_recall_song_a|reaction|recall_song_start|any|ordinary|I'll tap the beat I remember and see what tune follows it.
+routine_recall_song_b|reaction|recall_song_done|any|ordinary|The next few notes came back once I got the first ones.
+routine_talk_a|reaction|talk_start|any|ordinary|I'll move closer to the door so I can hear.
+routine_talk_b|reaction|talk_done|any|ordinary|It was good to get a few actual words out.
+routine_chat_door_a|reaction|chat_door_start|any|ordinary|I'll tap the panel and wait for an answer.
+routine_chat_door_b|reaction|chat_door_done|any|ordinary|I could hear more clearly when I leaned closer.
+routine_call_home_a|reaction|call_home_start|any|ordinary|I'll hold the handset close. The cord doesn't reach far.
+routine_call_home_b|reaction|call_home_done|any|ordinary|I can put the handset back now. I think they heard me.
+routine_alone_a|reaction|alone_start|any|ordinary|I'll sit at the far end for a while.
+routine_alone_b|reaction|alone_done|any|ordinary|I'm ready to look up again now.
+routine_reflect_a|reaction|reflect_start|any|ordinary|I'll try to think of one thing I actually finished.
+routine_reflect_b|reaction|reflect_done|any|ordinary|That was one good thing, even if it was small.
+routine_practice_letter_a|reaction|practice_letter_start|any|ordinary|I'll hold the draft up and see how the first line sounds.
+routine_practice_letter_b|reaction|practice_letter_done|any|ordinary|I'll change that bit before I say it to anyone.
+routine_personal_check_a|reaction|personal_check_start|any|ordinary|I'll try to work out where I'm carrying the tension.
+routine_personal_check_b|reaction|personal_check_done|any|ordinary|I can name it a little better now than when I sat down.
+routine_sleep_c|reaction|sleep_start|any|discouraged|My feet are finally warm under the quilt.
+routine_sleep_d|reaction|sleep_done|any|cheerful|I can leave the clock to itself for a while.
+routine_nap_c|reaction|nap_start|any|discouraged|I'll give this side of the pillow a try.
+routine_nap_d|reaction|nap_done|any|cheerful|I didn't need the whole bed for a rest that short.
+routine_lie_awake_c|reaction|lie_awake_start|any|discouraged|The ceiling has more marks than I remembered.
+routine_lie_awake_d|reaction|lie_awake_done|any|cheerful|I haven't slept, but lying still took the pressure off my back.
+routine_rest_legs_c|reaction|rest_legs_start|any|discouraged|I'll shift the cushion nearer my ankles.
+routine_rest_legs_d|reaction|rest_legs_done|any|cheerful|Standing will feel easier after this.
+routine_blanket_c|reaction|blanket_start|any|discouraged|The hem keeps catching on the bed frame.
+routine_blanket_d|reaction|blanket_done|any|cheerful|A little less draft around my feet makes a difference.
+routine_cushion_c|reaction|cushion_start|any|discouraged|I can feel where the stuffing bunched up.
+routine_cushion_d|reaction|cushion_done|any|cheerful|My shoulder doesn't drop into a hollow on this side.
+routine_bedding_c|reaction|bedding_start|any|discouraged|The mattress still feels cool underneath.
+routine_bedding_d|reaction|bedding_done|any|cheerful|I'll leave the fold open until the edge warms up.
+routine_quilt_c|reaction|quilt_start|any|discouraged|The seam gives me a straight line to fold against.
+routine_quilt_d|reaction|quilt_done|any|cheerful|At least the quilt takes up less room like this.
+routine_turn_mattress_c|reaction|turn_mattress_start|any|discouraged|It is heavier at the corner than I expected.
+routine_turn_mattress_d|reaction|turn_mattress_done|any|cheerful|I got it flat without losing the sheet.
+routine_eyes_c|reaction|eyes_start|any|discouraged|I need a moment without a line of print in front of me.
+routine_eyes_d|reaction|eyes_done|any|cheerful|Even the clock looks clearer after I let my eyes rest.
+routine_ear_rest_c|reaction|ear_rest_start|any|discouraged|I'm going to listen for one steady thing instead of every sound at once.
+routine_ear_rest_d|reaction|ear_rest_done|any|cheerful|I noticed my shoulders come down when I stopped listening so hard.
+routine_read_c|reaction|read_start|any|discouraged|The print's small. I'll pull the book a little closer.
+routine_read_d|reaction|read_done|any|cheerful|I'll stop here while I still remember the top of the page.
+routine_read_aloud_c|reaction|read_aloud_start|any|discouraged|I'll slow down where the sentence turns.
+routine_read_aloud_d|reaction|read_aloud_done|any|cheerful|I found a pace I can hear without running out of air.
+routine_choose_c|reaction|choose_start|any|discouraged|One of these has a cracked spine. I'll take it gently.
+routine_choose_d|reaction|choose_done|any|cheerful|I found a book I might actually finish.
+routine_family_c|reaction|family_start|any|discouraged|The envelope has rubbed the top of the paper thin.
+routine_family_d|reaction|family_done|any|cheerful|I know this letter by the shape of the handwriting now.
+routine_photo_c|reaction|photo_start|any|discouraged|That crease goes right across the table in the picture.
+routine_photo_d|reaction|photo_done|any|cheerful|It's the light in the background I wanted to see again.
+routine_letter_c|reaction|letter_start|any|discouraged|I'll try to make the first line sound like me.
+routine_letter_d|reaction|letter_done|any|cheerful|There are things I can say more plainly on paper.
+routine_diary_c|reaction|diary_start|any|discouraged|I want to write it down while it still feels like today.
+routine_diary_d|reaction|diary_done|any|cheerful|The page makes a better place for that thought than my head.
+routine_plan_c|reaction|plan_start|any|discouraged|I'll put the hardest thing between two small ones.
+routine_plan_d|reaction|plan_done|any|cheerful|I know which job comes first now.
+routine_draw_c|reaction|draw_start|any|discouraged|I'll follow the shape without looking too hard at the pencil.
+routine_draw_d|reaction|draw_done|any|cheerful|The second outline fits the thing better than the first.
+routine_puzzle_c|reaction|puzzle_start|any|discouraged|One word fits, but the crossing line will tell me for sure.
+routine_puzzle_d|reaction|puzzle_done|any|cheerful|I finally worked out why that letter kept looking wrong.
+routine_study_c|reaction|study_start|any|discouraged|I'll mark the part I want to read a second time.
+routine_study_d|reaction|study_done|any|cheerful|I can explain the middle step to myself now.
+routine_origami_c|reaction|origami_start|any|discouraged|I'll match the two edges before I press down.
+routine_origami_d|reaction|origami_done|any|cheerful|The wings hold their shape if I lift them by the edges.
+routine_make_calendar_c|reaction|make_calendar_start|any|discouraged|I need enough space to leave one mark in every box.
+routine_make_calendar_d|reaction|make_calendar_done|any|cheerful|I know where to put tomorrow when it arrives.
+routine_copy_poem_c|reaction|copy_poem_start|any|discouraged|I'll keep the book open at the short line.
+routine_copy_poem_d|reaction|copy_poem_done|any|cheerful|This is one I'll want to read back to myself later.
+routine_story_draft_c|reaction|story_draft_start|any|discouraged|I can start with the part I can see and leave the rest blank.
+routine_story_draft_d|reaction|story_draft_done|any|cheerful|I found a better word for what happens at the door.
+routine_family_list_c|reaction|family_list_start|any|discouraged|There's a small detail about the kitchen I don't want to lose.
+routine_family_list_d|reaction|family_list_done|any|cheerful|The page has more people on it than I thought it would.
+routine_sort_drawer_c|reaction|sort_drawer_start|any|discouraged|First I'll check what's caught along the back.
+routine_sort_drawer_d|reaction|sort_drawer_done|any|cheerful|The little things come out without taking everything else with them now.
+routine_organize_c|reaction|organize_start|any|discouraged|I want to be able to put my hand on the one thing I need.
+routine_organize_d|reaction|organize_done|any|cheerful|The corner looks like I could sit and write at it again.
+routine_count_supplies_c|reaction|count_supplies_start|any|discouraged|I'll separate the loose ones from what's still in the packet.
+routine_count_supplies_d|reaction|count_supplies_done|any|cheerful|There's enough left to put some aside.
+routine_wipe_desk_c|reaction|wipe_desk_start|any|discouraged|A fold in the cloth gets into that groove.
+routine_wipe_desk_d|reaction|wipe_desk_done|any|cheerful|The dust is off the edge where my wrist goes.
+routine_brush_c|reaction|brush_start|any|discouraged|I'll keep the cup close enough to rinse from.
+routine_brush_d|reaction|brush_done|any|cheerful|My mouth feels fresher with the brush put away.
+routine_floss_c|reaction|floss_start|any|discouraged|I'll take it slowly where the thread catches.
+routine_floss_d|reaction|floss_done|any|cheerful|That rough spot was bothering me more than I realized.
+routine_comb_c|reaction|comb_start|any|discouraged|The comb catches where my hair dried flat.
+routine_comb_d|reaction|comb_done|any|cheerful|The mirror looks a little more like me again.
+routine_nail_care_c|reaction|nail_care_start|any|discouraged|I'll turn my hand to see the corner in the light.
+routine_nail_care_d|reaction|nail_care_done|any|cheerful|It doesn't snag the cloth when I touch it now.
+routine_socks_c|reaction|socks_start|any|discouraged|I'll turn the seam out of the way before I pull it up.
+routine_socks_d|reaction|socks_done|any|cheerful|Dry socks are one small thing I can get right.
+routine_laundry_c|reaction|laundry_start|any|discouraged|The stain comes up better when I wet the cuff first.
+routine_laundry_d|reaction|laundry_done|any|cheerful|I'll shake the last drops into the basin before I hang it.
+routine_basin_c|reaction|basin_start|any|discouraged|I'll scrape the edge with the folded cloth instead of my nails.
+routine_basin_d|reaction|basin_done|any|cheerful|The drain looks clear of lint now.
+routine_clean_mirror_c|reaction|clean_mirror_start|any|discouraged|A small circle near the corner will get what I missed.
+routine_clean_mirror_d|reaction|clean_mirror_done|any|cheerful|That was dirt on the mirror after all.
+routine_rinse_cup_c|reaction|rinse_cup_start|any|discouraged|I'll rinse the handle as well as the bottom.
+routine_rinse_cup_d|reaction|rinse_cup_done|any|cheerful|The water runs clear when I tip it out now.
+routine_hang_towel_c|reaction|hang_towel_start|any|discouraged|I can stretch the damp end further across the rail.
+routine_hang_towel_d|reaction|hang_towel_done|any|cheerful|The towel will be there when I need it again.
+routine_cool_face_c|reaction|cool_face_start|any|discouraged|I want the cool side of the cloth where my forehead feels warm.
+routine_cool_face_d|reaction|cool_face_done|any|cheerful|I can put the cloth down without wanting it back straight away.
+routine_skin_care_c|reaction|skin_care_start|any|discouraged|I won't need much. The skin on my thumb is the worst of it.
+routine_skin_care_d|reaction|skin_care_done|any|cheerful|The balm is rubbed in enough that I can close my hand.
+routine_shower_c|reaction|shower_start|any|discouraged|I need to set the towel somewhere it will stay dry.
+routine_shower_d|reaction|shower_done|any|cheerful|The last of the water's stopped dripping from the pipe.
+routine_foot_soak_c|reaction|foot_soak_start|any|discouraged|The second foot can go in once I know the water's all right.
+routine_foot_soak_d|reaction|foot_soak_done|any|cheerful|My heels feel a little less tight now.
+routine_shoes_c|reaction|shoes_start|any|discouraged|There's a line of dirt right along the top of the sole.
+routine_shoes_d|reaction|shoes_done|any|cheerful|That shoe is easier to look at without the dust stuck to it.
+routine_sweep_c|reaction|sweep_start|any|discouraged|I'll keep the broom close to the edges at first.
+routine_sweep_d|reaction|sweep_done|any|cheerful|I can see the seam between the tiles again.
+routine_scrub_floor_c|reaction|scrub_floor_start|any|discouraged|I'll keep the wet part away from where my feet need to go.
+routine_scrub_floor_d|reaction|scrub_floor_done|any|cheerful|The darkest marks came up when I went over them twice.
+routine_warm_hands_c|reaction|warm_hands_start|any|discouraged|I can start with the backs of my hands toward the warmth.
+routine_warm_hands_d|reaction|warm_hands_done|any|cheerful|My fingers can bend without feeling stiff.
+routine_walk_c|reaction|walk_start|any|discouraged|I have room to turn without brushing the bed.
+routine_walk_d|reaction|walk_done|any|cheerful|I feel more like myself after a circuit.
+routine_stretch_c|reaction|stretch_start|any|discouraged|I'll reach a little further on the side that's tighter.
+routine_stretch_d|reaction|stretch_done|any|cheerful|That stretch took the pull off the back of my shoulder.
+routine_exercise_c|reaction|exercise_start|any|discouraged|I'll get my heels planted before I lower myself.
+routine_exercise_d|reaction|exercise_done|any|cheerful|My legs feel worked. I'll stand here until my breathing settles.
+routine_wall_push_c|reaction|wall_push_start|any|discouraged|I'll check that my palms don't slip before the first one.
+routine_wall_push_d|reaction|wall_push_done|any|cheerful|I can feel that across my arms. That's enough for now.
+routine_balance_c|reaction|balance_start|any|discouraged|I'll leave myself room to put the foot down if I need it.
+routine_balance_d|reaction|balance_done|any|cheerful|Holding my gaze still made the second try steadier.
+routine_hand_stretch_c|reaction|hand_stretch_start|any|discouraged|I'll start with the fingers that are easiest to move.
+routine_hand_stretch_d|reaction|hand_stretch_done|any|cheerful|I can spread my thumb further now.
+routine_breathe_c|reaction|breathe_start|any|discouraged|I'll count slowly enough to feel my ribs move.
+routine_breathe_d|reaction|breathe_done|any|cheerful|The next breath came on its own after that.
+routine_daylight_c|reaction|daylight_start|any|discouraged|I can sit where the window gives me a little more view.
+routine_daylight_d|reaction|daylight_done|any|cheerful|It's good to have a different thing to look at for a while.
+routine_watch_clouds_c|reaction|watch_clouds_start|any|discouraged|I'll keep my eye on the bit of sky above the lower bars.
+routine_watch_clouds_d|reaction|watch_clouds_done|any|cheerful|The sky doesn't keep the same shape for long.
+routine_clock_c|reaction|clock_start|any|discouraged|The long hand is just past a mark I can see.
+routine_clock_d|reaction|clock_done|any|cheerful|I have a better idea how much of the day is left.
+routine_shadow_shapes_c|reaction|shadow_shapes_start|any|discouraged|I want to put my fingers close enough together to make one outline.
+routine_shadow_shapes_d|reaction|shadow_shapes_done|any|cheerful|There was a shape for a second before I moved my hand.
+routine_memory_game_c|reaction|memory_game_start|any|discouraged|I'll look at the corners of the pictures this time.
+routine_memory_game_d|reaction|memory_game_done|any|cheerful|One of the cards was where I thought it was.
+routine_mend_c|reaction|mend_start|any|discouraged|I can hold this bit taut with my thumb while I work.
+routine_mend_d|reaction|mend_done|any|cheerful|The cloth stays closed now even when I bend it.
+routine_music_c|reaction|music_start|any|discouraged|I'll try the notes at the soft end first.
+routine_music_d|reaction|music_done|any|cheerful|I remembered the last bit of the tune once I started.
+routine_recall_song_c|reaction|recall_song_start|any|discouraged|I know part of the melody better than I know the words.
+routine_recall_song_d|reaction|recall_song_done|any|cheerful|The bit after the pause finally came back.
+routine_talk_c|reaction|talk_start|any|discouraged|I'll stand where I can hear without leaning on the door.
+routine_talk_d|reaction|talk_done|any|cheerful|That was an ordinary conversation. I needed one.
+routine_chat_door_c|reaction|chat_door_start|any|discouraged|I'll wait a moment before I knock again.
+routine_chat_door_d|reaction|chat_door_done|any|cheerful|The voice was clearer when I stopped moving about.
+routine_call_home_c|reaction|call_home_start|any|discouraged|I'll remember what I wanted to say when they pick up.
+routine_call_home_d|reaction|call_home_done|any|cheerful|There was a pause when it was hard to put the handset back.
+routine_alone_c|reaction|alone_start|any|discouraged|I can sit where I don't have to answer right away.
+routine_alone_d|reaction|alone_done|any|cheerful|That's a little time to myself I can put to use.
+routine_reflect_c|reaction|reflect_start|any|discouraged|I'll remember the small thing that went as planned.
+routine_reflect_d|reaction|reflect_done|any|cheerful|I can carry that one thing into the rest of the day.
+routine_practice_letter_c|reaction|practice_letter_start|any|discouraged|I'll try the first sentence without looking down.
+routine_practice_letter_d|reaction|practice_letter_done|any|cheerful|I found a way to say it without filling the pause.
+routine_personal_check_c|reaction|personal_check_start|any|discouraged|I'll name what's bothering me before I try to fix it.
+routine_personal_check_d|reaction|personal_check_done|any|cheerful|It's easier to tell what I need after thinking it through.
+
+# Version 7 activity dialogue and unlock reactions
+v7_install_mattress_0|reaction|install_mattress|any|ordinary|There. Press on the edge and it comes back up.
+v7_install_mattress_1|reaction|install_mattress|any|cheerful|I won't have to find the one spot that misses the spring.
+v7_install_mattress_2|reaction|install_mattress|any|ordinary|I'll give the topper a chance before I fold the quilt back.
+v7_install_mattress_3|reaction|install_mattress|any|ordinary|I can sit here without feeling the rail under my leg.
+v7_install_training_0|reaction|install_training|any|ordinary|Right. A mat I can actually plant my shoes on.
+v7_install_training_1|reaction|install_training|any|cheerful|I'll leave it rolled until I've cleared the floor.
+v7_install_training_2|reaction|install_training|any|ordinary|There might be room for a full squat without kicking anything.
+v7_install_training_3|reaction|install_training|any|ordinary|It grips better than that bare stretch of floor.
+v7_install_desk_0|reaction|install_desk|any|ordinary|The pencil isn't trying to roll off anymore.
+v7_install_desk_1|reaction|install_desk|any|cheerful|I can leave the draft where I can find it tomorrow.
+v7_install_desk_2|reaction|install_desk|any|ordinary|Good. The shine from the table used to hit me right in the eye.
+v7_install_desk_3|reaction|install_desk|any|ordinary|There's room for one clean sheet and one full of changes.
+v7_install_shower_0|reaction|install_shower|any|ordinary|You can hear it fill the new pipe.
+v7_install_shower_1|reaction|install_shower|any|cheerful|I'll try the hot water the first chance I get.
+v7_install_shower_2|reaction|install_shower|any|ordinary|It feels strange to have a separate place to get washed.
+v7_install_shower_3|reaction|install_shower|any|ordinary|I'll put the soap close to the tray before I start.
+v7_install_phone_0|reaction|install_phone|any|ordinary|I know the number. I'll give it a moment anyway.
+v7_install_phone_1|reaction|install_phone|any|cheerful|I used to walk around while I talked on the phone.
+v7_install_phone_2|reaction|install_phone|any|ordinary|First thing, ask how they are. Then tell them the rest.
+v7_install_phone_3|reaction|install_phone|any|ordinary|I'd forgotten how heavy an actual receiver feels.
+v7_tier_one_0|reaction|tier_one|any|ordinary|They've opened the first work slots. I can start earning.
+v7_tier_one_1|reaction|tier_one|any|cheerful|There's more on the schedule now. I'll check it after a drink.
+v7_tier_one_2|reaction|tier_one|any|ordinary|I think the first part of the day's settled into a pattern.
+v7_tier_two_0|reaction|tier_two|any|ordinary|A few more ways to fill the stretch between meals.
+v7_tier_two_1|reaction|tier_two|any|cheerful|That's a longer list of jobs than I had this morning.
+v7_tier_two_2|reaction|tier_two|any|ordinary|Some of the longer activities have opened on the schedule.
+v7_tier_three_0|reaction|tier_three|any|ordinary|I've got a choice of places to work now.
+v7_tier_three_1|reaction|tier_three|any|cheerful|The new entries look like things worth taking time over.
+v7_tier_three_2|reaction|tier_three|any|ordinary|That opens another set of activities for when I feel up to them.
+v7_tier_four_0|reaction|tier_four|any|ordinary|That's the full timetable. I can choose where the hours go.
+v7_tier_four_1|reaction|tier_four|any|cheerful|The last assignments have come through.
+v7_tier_four_2|reaction|tier_four|any|ordinary|I've got all the time-based slots on the list now.
+v7_nap_start_0|reaction|nap_start|any|ordinary|Shoes together, eyes closed. Just a little while.
+v7_nap_start_1|reaction|nap_start|any|cheerful|I'll see whether the new padding makes it easier to let go.
+v7_nap_done_0|reaction|nap_done|any|ordinary|The room looks a bit sharper than when I lay down.
+v7_nap_done_1|reaction|nap_done|any|cheerful|A short one worked. I can still get up and get on with the day.
+v7_rest_legs_start_0|reaction|rest_legs_start|any|ordinary|The calf stops pulling when there's something underneath it.
+v7_rest_legs_start_1|reaction|rest_legs_start|any|cheerful|I'll ease them up one at a time.
+v7_rest_legs_done_0|reaction|rest_legs_done|any|ordinary|That took a bit of the weight out of my legs.
+v7_rest_legs_done_1|reaction|rest_legs_done|any|cheerful|I'll put both feet on the floor before I get up.
+v7_exercise_start_0|reaction|exercise_start|any|ordinary|Shoes flat on the mat. I'll take the first one slowly.
+v7_exercise_start_1|reaction|exercise_start|any|cheerful|I'll leave the cup where I can come back to it.
+v7_exercise_done_0|reaction|exercise_done|any|ordinary|My legs are warm. I'm going to need that drink now.
+v7_exercise_done_1|reaction|exercise_done|any|cheerful|Nothing like the first breath after the last squat.
+v7_balance_start_0|reaction|balance_start|any|ordinary|I'll find a spot on the wall and keep my eyes there.
+v7_balance_start_1|reaction|balance_start|any|cheerful|All my weight through one foot. Then I can lift the other.
+v7_balance_done_0|reaction|balance_done|any|ordinary|The second side felt more steady that time.
+v7_balance_done_1|reaction|balance_done|any|cheerful|I can feel where I was gripping the floor.
+v7_read_start_0|reaction|read_start|any|ordinary|I'll open to the fold where I left off.
+v7_read_start_1|reaction|read_start|any|cheerful|I remember this page. It's the one with the long paragraph.
+v7_read_done_0|reaction|read_done|any|ordinary|I'll leave a finger here while I think about the ending.
+v7_read_done_1|reaction|read_done|any|cheerful|The book can wait on the desk. I know where I am now.
+v7_wall_push_start_0|reaction|wall_push_start|any|ordinary|Hands flat first. I'll move from the shoulders.
+v7_wall_push_start_1|reaction|wall_push_start|any|cheerful|The wall's cool enough to feel through both palms.
+v7_wall_push_done_0|reaction|wall_push_done|any|ordinary|My elbows feel looser since the first few.
+v7_wall_push_done_1|reaction|wall_push_done|any|cheerful|I'll take my hands down one at a time.
+v7_shower_start_0|reaction|shower_start|any|ordinary|The first water's cold. I'll wait a moment before stepping in.
+v7_shower_start_1|reaction|shower_start|any|cheerful|I'll put the towel on the dry side of the rail.
+v7_shower_done_0|reaction|shower_done|any|ordinary|Warm water does more than I thought it would.
+v7_shower_done_1|reaction|shower_done|any|cheerful|I'll give this a minute to drain before I step out.
+v7_foot_soak_start_0|reaction|foot_soak_start|any|ordinary|Slow in. I don't want the water over the rim.
+v7_foot_soak_start_1|reaction|foot_soak_start|any|cheerful|The bench is close enough to sit without lifting the tub.
+v7_foot_soak_done_0|reaction|foot_soak_done|any|ordinary|There. It doesn't hurt quite so much to put my heel down.
+v7_foot_soak_done_1|reaction|foot_soak_done|any|cheerful|I'll dry between the toes before the socks go back on.
+v7_call_home_start_0|reaction|call_home_start|any|ordinary|I was going to plan the first words. Hello will do.
+v7_call_home_start_1|reaction|call_home_start|any|cheerful|I'll ask them to put the phone where everyone can hear.
+v7_call_home_done_0|reaction|call_home_done|any|ordinary|I recognise the sound of that room behind them.
+v7_call_home_done_1|reaction|call_home_done|any|cheerful|It took me a second to remember I had to hang up.
+v7_copy_poem_start_0|reaction|copy_poem_start|any|ordinary|I'll leave a wider margin this time.
+v7_copy_poem_start_1|reaction|copy_poem_start|any|cheerful|The book on the left and the page on the right. Good.
+v7_copy_poem_done_0|reaction|copy_poem_done|any|ordinary|It reads more slowly in my own handwriting.
+v7_copy_poem_done_1|reaction|copy_poem_done|any|cheerful|I copied the breaks where the poet left them.
+v7_story_draft_start_0|reaction|story_draft_start|any|ordinary|It starts in a room with a door that opens outward.
+v7_story_draft_start_1|reaction|story_draft_start|any|cheerful|I'll get to the end of the scene before I fix the first line.
+v7_story_draft_done_0|reaction|story_draft_done|any|ordinary|I have something to read back tomorrow.
+v7_story_draft_done_1|reaction|story_draft_done|any|cheerful|The crossed-out bits tell a story of their own.
+v7_mend_start_0|reaction|mend_start|any|ordinary|I'll turn the seam so the rough edge stays inside.
+v7_mend_start_1|reaction|mend_start|any|cheerful|A short thread tangles less than a long one.
+v7_mend_done_0|reaction|mend_done|any|ordinary|It pulls straight now when I hold both sides.
+v7_mend_done_1|reaction|mend_done|any|cheerful|The new stitch is visible up close. It'll hold.
+v7_music_start_0|reaction|music_start|any|ordinary|I'll start with the notes I don't have to force.
+v7_music_start_1|reaction|music_start|any|cheerful|One breath through the middle holes to warm it up.
+v7_music_done_0|reaction|music_done|any|ordinary|I remembered the last turn without thinking this time.
+v7_music_done_1|reaction|music_done|any|cheerful|The note hung around after I stopped blowing.

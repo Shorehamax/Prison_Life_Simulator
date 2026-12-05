@@ -1,0 +1,27 @@
+# Build and package output
+/build/
+/build-*/
+/cmake-build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/CMakeUserPresets.json
+/compile_commands.json
+/out/
+/dist/
+*.tar.gz
+*.zip
+
+# Local saves, reports and screenshots
+/window-diary-data/
+/saves/
+*.wd
+*.wd.tmp
+closing-report.txt
+*.ppm
+!/assets/*.ppm
+
+# Editor and desktop metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

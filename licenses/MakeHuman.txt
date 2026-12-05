@@ -1,0 +1,8 @@
+The character head and clothing were derived from MakeHuman hm08 base.obj.
+Source revision a8bc2d54ff0ac92e78ff71431b1023eda42bf482
+https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj
+The source file explicitly dedicates the asset to CC0 1.0 Universal.
+Copyright holders at dedication in 2020 were Data Collection AB, Joel Palmius and Jonas Hauquier.
+The accompanying CC0-1.0.txt contains the dedication. The game extracts the head, rescales it,
+bakes vertex colours and adds animated eyes. The hm08 garment helper was cropped, rescaled
+and weighted to the game skeleton to produce the uniform. The game adds fabric and garment styling.

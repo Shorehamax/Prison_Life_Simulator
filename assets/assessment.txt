@@ -1,0 +1,6 @@
+# Domain | no requests | requested without completion | one completion | repeated completions
+meals|I found no meal offers in the duty log.|Food was offered. I found no completed meal in those entries.|I counted one completed meal in the duty log.|The log confirms that he ate on more than one occasion.
+drinks|I found no separate drink requests in the log.|A drink was requested, but I could not verify that he finished one.|I verified one completed drink from the care entries.|I verified repeated completed drinks from the care entries.
+rest|I found no arranged sleep or nap in the log.|Rest was arranged, although no rest session ran to completion.|One rest session reached its planned end.|Several rest sessions reached their planned end.
+care|No personal washing or clothing care was requested.|Personal care was requested. Its completion was not recorded.|I found one completed washing or clothing activity.|I found repeated occasions of completed personal care.
+contact|I found no requested conversation or contact with home.|Social contact was requested, with no completed interaction in that record.|I verified one completed conversation or contact with home.|The record documents several completed conversations or contacts with home.

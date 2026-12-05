@@ -1,0 +1,17 @@
+Poly Haven assets in materials.ppm
+
+All four source images are dedicated to the public domain under CC0 1.0 Universal.
+License policy: https://polyhaven.com/license
+Legal text: CC0-1.0.txt
+
+Plastered Wall 02, Charlotte Baglioni
+https://polyhaven.com/a/plastered_wall_02
+Concrete Floor 02, Rob Tuytel
+https://polyhaven.com/a/concrete_floor_02
+Wood Floor Worn, Dimitrios Savva
+https://polyhaven.com/a/wood_floor_worn
+Kloofendal 48d Partly Cloudy, Greg Zaal
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy
+
+The 1k diffuse scans are contrast-adjusted and packed into an atlas. The landscape is
+cropped from the tonemapped panorama. The game adds surface tint and dynamic lighting.
