@@ -40,6 +40,13 @@ std::string Game::planBarrier(int route) const {
     if(plan_.leader>=0 && route!=plan_.method) return "The team leader has already picked a route.";
     if(plan_.kind!=2) return {};
     int required=plan_.loud ? alarmTile : seal;
+    if(atlas_.enabled) {
+        if(storedCount(StorageSite::Carry,storageKitId(required)) || plan_.members[eliSlot].kit[required]) return {};
+        if(route==1) for(int id:teamRoster())
+            if(id!=eliSlot && deployable(id) && plan_.members[id].role==int(Duty::Recover) && plan_.members[id].kit[required]) return {};
+        return plan_.loud ? "Bring a breach charge or assign one to the teammate recovering the haul." :
+            "Bring a blue office seal or assign one to the teammate recovering the haul.";
+    }
     if(carriedKit(required) || plan_.shared[required]) return {};
     for(int id:teamRoster()) if((id==eliSlot || (route==1 && deployable(id))) && plan_.members[id].kit[required]) return {};
     return plan_.loud ? "A red alarm tile (restricted board) is required." : "A blue office seal (master docket) is required.";

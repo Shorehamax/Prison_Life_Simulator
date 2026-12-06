@@ -23,7 +23,7 @@ struct Food {
 constexpr int foodCount=32, inmateCount=26, flavoursCount=13, facilityJobs=16;
 constexpr int originalServiceJobs=facilityJobs+1;
 constexpr int installationJob=17, shopCleaningJob=18, kitchenSanitationJob=19, inventoryAuditJob=20,
-    equipmentCalibrationJob=21, ledgerReconciliationJob=22, serviceJobs=23;
+    equipmentCalibrationJob=21, ledgerReconciliationJob=22, constructionJob=23, serviceJobs=24;
 extern const std::array<Food,foodCount> foods;
 struct Prisoner {
     int hunger{}, thirst{}, rest{}, mood{}, distress{}, health=10000;

@@ -7,6 +7,7 @@
 #include "community.hpp"
 #include "operations.hpp"
 #include "field.hpp"
+#include "prison_map.hpp"
 #include "storage.hpp"
 #include "encounter.hpp"
 #include <array>
@@ -265,7 +266,9 @@ public:
     void chooseDiningTable(int table);
     int filedForms() const;
     bool operations() const {return operations_;}
-    int workListingCount() const {return operations_ ? (storageEnabled() ? serviceJobs : originalServiceJobs) : facilityJobs;}
+    int workListingCount() const {
+        return !operations_ ? facilityJobs : atlas_.enabled ? serviceJobs : storageEnabled() ? constructionJob : originalServiceJobs;
+    }
     Action jobAt(int index) const;
     int activeWorkAssignment() const;
     int assignmentRate(int job) const;
@@ -274,6 +277,20 @@ public:
     bool shopCleaning() const;
 
     bool storageEnabled() const {return storage_.enabled;}
+    const PrisonMap& prisonMap() const {return atlas_;}
+    std::string mapAction(int command);
+    std::string mapEntryBarrier() const;
+    int mapRoomAtDoor() const;
+    bool mapRoomUnlocked(int room) const;
+    int mapFindNearby() const;
+    std::vector<int> mapPeopleNearby() const;
+    int mapAssignmentRoom(PublicPlace place,Tick day,int actor=eliSlot,int sitting=0) const;
+    int mapWorkRoom(int job,Tick day) const;
+    int mapSceneRoom() const;
+    int mapDanger() const;
+    std::string mapDoorStatus(int room) const;
+    bool mapVisible(int floor,MapPoint point) const;
+    bool mapCharted(int floor,MapPoint point) const;
     bool hasFittingOrder(int index) const {return storage_.fittingOrders.test(index);}
     int storageTier(StorageSite site) const;
     bool capacityOrdered(StorageSite site) const;
@@ -352,6 +369,7 @@ public:
     std::string_view theftInstructions() const;
     PublicPlace publicPlace() const {return prison_.place;}
     bool facilityOpen(PublicPlace place) const;
+    TimeWindow infirmaryHours(Tick day) const;
     std::string facilityBarrier(PublicPlace place) const;
     void visitPublic(PublicPlace place);
     NoticeDay dailyPlan(Tick day) const;
@@ -463,7 +481,7 @@ public:
         std::optional<TradeBasket> counter;
         bool accepted{};
     };
-    enum class SocialMove { Open, Listen, Ask, Dismiss, Insist, Leave, PassOffer, Topic };
+    enum class SocialMove { Open, Listen, Ask, Dismiss, Insist, Leave, PassOffer, Topic, Disagree=20, ChangeSubject };
     static constexpr std::array smallTopics{"Food","Music","Sport","Work","Weather","Family","Books","Old neighbourhoods"};
     static constexpr int socialCode(int actor,SocialMove move,int topic=0) {return actor*32+int(move)+topic;}
     enum class ChatStage { Closed, Choosing, Talking, Refused, Answered };
@@ -592,6 +610,21 @@ public:
     bool blanketOn() const { return blanket_; }
     std::uint64_t digest() const;
 private:
+    void buildPrisonMap();
+    void tickPrisonMap();
+    void mapConstruction(bool playerWorked,bool annex=false);
+    void buildPrisonWings();
+    void renovatePrisonWings(bool playerWorked,bool annex);
+    void surveyPrisonFloor(int level,MapPoint at,int radius,int entered=-1);
+    void mapContact(int actor);
+    void mapClose(bool caught);
+    void mapSettleCrew(bool caught,bool escaped=false);
+    void mapRaiseAlarm(std::string reason,bool violent=false);
+    void mapSetPosition(int room);
+    void mapFeed(FeedAction action,int actor=-1,int subject=-1);
+    void mapEnterRoom(int room);
+    void mapRemember();
+    PrisonMap atlas_;
     friend struct Verification;
     void log(Kind kind,Request request={},int detail=0);
     unsigned random(unsigned bound);

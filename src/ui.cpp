@@ -762,8 +762,14 @@ void Interface::planBoard(const Game& g,const Screen& ui,Rect b) {
         if(allowed) button(area,title,Command::PlanOrder,planCode(action,actor,item),selected,true);
         else {round(area,6,ink(0xe4d7be));label(area.x+9,area.y+area.h*.5f+4,title,12,faded,1);}
     };
-    if(!storageOnly) for(int i=0;i<3;++i)
-        button({x+i*(third+6),top,third,30},std::array{"Operation","Crew orders","Team locker"}[i],Command::PlanTab,i,page==i,true);
+    if(!storageOnly) {
+        const int count=g.prisonMap().enabled ? 5 : 3;
+        const float width=(w-6*(count-1))/count;
+        for(int i=0;i<count;++i)
+            button({x+i*(width+6),top,width,30},std::array{"Operation","Crew orders","Team locker","People notes","Explored map"}[i],Command::PlanTab,i,page==i,true);
+        if(page==3) {profileBoard(g,ui,b);return;}
+        if(page==4) {prisonSketchBoard(g,ui,b);return;}
+    }
     float y=top+(storageOnly ? 0 : 43);
     const bool boss=p.leader<0;
     const auto& m=p.members[id];
@@ -1223,6 +1229,10 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
                     constexpr std::array ask{"What else do you remember?","What would you put on next?","What made a game worth playing?","What did you learn from it?","What do you notice first?","What little things do you miss?","What makes a good read for you?","What was it like living there?"};
                     constexpr std::array rude{"Spare me the menu review.","Your taste sounds dreadful.","That's why nobody picked you.","Sounds like you just complain.","Fascinating. A person saw a cloud.","No wonder they want a break.","Did you actually finish a book?","Glad I never lived there."};
                     speak(listen[life.topic],Move::Listen);speak(ask[life.topic],Move::Ask);speak(rude[life.topic],Move::Dismiss);
+                    if(g.prisonMap().enabled) {
+                        speak("I see it differently.",Move::Disagree);
+                        speak("Change the subject",Move::ChangeSubject);
+                    }
                 } else if(life.stage==Stage::Refused) speak("Come on. I'm still talking.",Move::Insist);
                 speak(life.stage==Stage::Refused ? "I'll give you some space." : "I'll let you get back to it.",Move::Leave);
             } else if(ui.peopleTab==5) {
@@ -1297,16 +1307,30 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
         if(g.operations())
             button({x,start+200,w,27},ui.paperJob>=0 ? "Ask about the selected work pool" : "Select an assignment on the wall timetable",
                 ui.paperJob>=0 ? Command::AskWork : Command::Daily,0,false,true);
-        if(g.field().clock.enabled) {
+        if(g.field().clock.enabled && !g.prisonMap().enabled) {
             const int k=std::clamp(ui.mapDistrict,0,2);
             button({x,start+233,third,26},std::string("Map / ")+planTargets[k],Command::MapDistrict,(k+1)%3,false,true);
             button({x+third+5,start+233,third,26},"Ask for a sketch",Command::FieldDo,fieldCode(FieldAction::Sketch,actor,k),false,true);
             button({x+2*(third+5),start+233,third,26},"Offer 3 cr for notes",Command::FieldDo,fieldCode(FieldAction::Sketch,actor,k+3),false,true);
         }
+        if(g.prisonMap().enabled) {
+            button({x,start+230,half,27},"Ask about corridors",Command::PrisonMap,mapCode(MapMove::AskRoute,actor*32),false,true);
+            if(ui.offerPrice>0) button({x+half+6,start+230,half,27},"Offer "+std::to_string(ui.offerPrice)+" cr for a sketch",
+                Command::PrisonMap,mapCode(MapMove::AskRoute,actor*32+ui.offerPrice),false,true);
+            const auto& notes=g.prisonMap().notes;
+            std::vector<int> ready;
+            for(int id=0;id<actorCount;++id) if(id!=actor && notes[id].topic>=0) ready.push_back(id);
+            if(!ready.empty()) {
+                const auto it=std::ranges::find(ready,ui.profileActor);
+                const int n=it==ready.end() ? 0 : int(it-ready.begin());
+                button({x,start+263,half,28},notes[ready[n]].name,Command::ProfileActor,ready[(n+1)%ready.size()],false,true);
+                button({x+half+6,start+263,half,28},"Offer this note for 2 cr",Command::PrisonMap,mapCode(MapMove::SellNote,actor*64+ready[n]),false,true);
+            }
+        }
         if(illustrated && g.field().enabled) {
             const auto crew=g.teamRoster();
             if(g.isWarden(actor) || std::ranges::find(crew,actor)!=crew.end())
-                button({x,start+265,w,26},g.isWarden(actor) ? "Ask about the duty cards" : "Discuss crew business",
+                button({x,start+(g.prisonMap().enabled ? 296 : 265),w,26},g.isWarden(actor) ? "Ask about the duty cards" : "Discuss crew business",
                     Command::FieldOpen,64+actor,false,true);
         }
     } else if(ui.peopleTab==2 && illustrated && g.trading()) {
@@ -1318,8 +1342,33 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
             const auto& amounts=mine ? terms.give : terms.want;
             const int cash=mine ? terms.pay : terms.charge;
             const float right=left+half;
+            auto items=g.exchangeOptions(actor,mine);
+            if(items.size()>1) items.erase(items.begin());
             illustratedCard({left,top,half,220},ink(mine ? 0xe8cfab : 0xc3d6c5));
             label(left+12,top+20,mine ? "FROM ELI" : "FROM "+g.personName(actor),13,evergreen,1);
+            if(!pending && ui.dealCatalog==side) {
+                constexpr int rows=6;
+                const int pages=(int(items.size())+rows-1)/rows;
+                const int page=std::clamp(ui.dealCatalogPage,0,pages-1);
+                button({right-67,top+6,58,21},"Cancel",Command::DealCatalog,-1,false,true);
+                for(int j=0;j<rows && j+page*rows<int(items.size());++j) {
+                    const int id=items[j+page*rows];
+                    if(id==Game::exchangeEmpty) break;
+                    const float y=top+34+j*25.f;
+                    const Rect row{left+10,y,half-20,22};
+                    const bool hover=bind(row,mine ? Command::DealOffer : Command::DealWant,id);
+                    round(row,3,hover ? ink(0xe2b680) : ink(0xfcf0d7));
+                    auto title=g.exchangeLabel(id);
+                    while(title.size()>1 && measure(title,12,1)>half-116) title.pop_back();
+                    if(title!=g.exchangeLabel(id)) title+="...";
+                    label(left+17,y+15,title,12,dark,1);
+                    const auto count=std::to_string(g.exchangeStock(actor,id,mine))+" held";
+                    label(right-17-measure(count,11,1),y+15,count,11,evergreen,1);
+                }
+                if(page>0) button({left+10,top+188,61,22},"Earlier",Command::DealCatalog,2*(page-1)+side,false,true);
+                if(page+1<pages) button({right-71,top+188,61,22},"More",Command::DealCatalog,2*(page+1)+side,false,true);
+                return Game::exchangeEmpty;
+            }
             std::vector<int> lines;
             const auto& initial=mine ? ui.dealDraft.give : ui.dealDraft.want;
             for(int id=0;id<Game::exchangeEmpty;++id) if(amounts[id] || (pending && initial[id])) lines.push_back(id);
@@ -1339,15 +1388,14 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
                 if(!condition.empty()) label(right-88,top+45+j*18,condition,11,faded);
             }
             rule(left+10,top+90,half-20,ink(0xa49176));
-            auto items=g.exchangeOptions(actor,mine);
-            if(items.size()>1) items.erase(items.begin());
             auto it=std::find(items.begin(),items.end(),mine ? ui.dealOffer : ui.dealWant);
             int index=it==items.end() ? 0 : int(it-items.begin()),id=items[index],count=int(items.size());
             if(!pending && id!=Game::exchangeEmpty) {
                 auto cmd=mine ? Command::DealOffer : Command::DealWant;
                 button({left+9,top+99,28,23},"<",cmd,items[(index+count-1)%count],false,true);
                 button({right-37,top+99,28,23},">",cmd,items[(index+1)%count],false,true);
-                label(left+44,top+116,g.exchangeLabel(id),14,dark,1);
+                const auto name=g.exchangeLabel(id);
+                button({left+43,top+99,half-86,23},name,Command::DealCatalog,side,false,true);
                 const auto condition=g.exchangeCondition(actor,id,mine,std::min(amounts[id],g.exchangeStock(actor,id,mine)-1));
                 label(left+12,top+143,std::to_string(g.exchangeStock(actor,id,mine))+" held"+(condition.empty() ? "" : " / "+condition),12,faded);
                 if(amounts[id]>0) button({right-117,top+126,55,24},"Remove",Command::DealQuantity,id*4+side*2,false,true);
@@ -1362,6 +1410,7 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
             return id;
         };
         slip(x,0);int wanted=slip(x+half+6,1);
+        if(ui.dealCatalog>=0 && !pending) return;
         if(ui.incomingBid) {
             const bool first=pending && terms.encode()==g.socialLife().bid.encode();
             button({x,top+228,third,30},pending ? (first ? "Accept offer" : "Accept counteroffer") : "Send my counteroffer",Command::DealSubmit,0,false,true,true);
@@ -1429,7 +1478,7 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
     }
     if(illustrated) illustratedCard({x,b.y+b.h-83,w,70},ink(0xffefce));
     float reply=b.y+b.h-(illustrated ? 61 : 50);
-    for(const auto& line:wrap(illustrated && ui.peopleTab==2 && !ui.dealReply.empty() ? g.personName(actor)+": "+ui.dealReply : illustrated && g.contactLabel()!=g.personName(actor) ? g.greeting(actor) : g.contactLabel()+": "+g.contactLine(),13,w-20)) {
+    for(const auto& line:wrap(!ui.notice.empty() ? ui.notice : illustrated && ui.peopleTab==2 && !ui.dealReply.empty() ? g.personName(actor)+": "+ui.dealReply : illustrated && g.contactLabel()!=g.personName(actor) ? g.greeting(actor) : g.contactLabel()+": "+g.contactLine(),13,w-20)) {
         if(reply>b.y+b.h-8) break;
         label(x+8,reply,line,13,dark);reply+=16;
     }
@@ -1498,10 +1547,17 @@ void Interface::timetablePaper(const Game& g,const Screen& ui,Rect b) {
         if(hours && !ui.onlyWork) entries.push_back({hours.open,hours.close,-1,std::move(name),std::move(kind)});
     };
     constexpr std::array mealNames{"Breakfast","Lunch","Dinner"};
-    for(unsigned i=0;i<plan.meals.size();++i) add(plan.meals[i],mealNames[i],"Dining hall");
-    add(plan.shop,"Shop opens","Shop");add(plan.common,"Recreation period","Common area");
-    add(plan.shower,"Shared showers","Shower block");
-    if(!ui.legacyControls) add(clinicHours,"Clinic consultations","Infirmary");
+    const auto place=[&](PublicPlace site,std::string fallback,int sitting=0) {
+        if(g.prisonMap().enabled) if(const int id=g.mapAssignmentRoom(site,day,eliSlot,sitting);id>=0)
+            return g.prisonMap().rooms[id].name;
+        return fallback;
+    };
+    for(unsigned i=0;i<plan.meals.size();++i) add(plan.meals[i],mealNames[i],place(PublicPlace::Dining,"Dining hall",i));
+    add(plan.shop,"Shop opens",place(PublicPlace::Shop,"Shop"));
+    add(plan.common,"Recreation period",place(PublicPlace::Common,"Common area"));
+    if(g.prisonMap().enabled) add(plan.common,"Gym access",place(PublicPlace::Gym,"Gym"));
+    add(plan.shower,"Shared showers",place(PublicPlace::Showers,"Shower block"));
+    if(!ui.legacyControls) add(g.infirmaryHours(day),"Clinic consultations",place(PublicPlace::Infirmary,"Infirmary"));
     for(int i=0;i<g.workListingCount();++i) if(plan.work[i].start>=0)
         entries.push_back({plan.work[i].start,plan.work[i].end,i,
             g.refinedServices() && g.jobAt(i)==Action::Canteen ? "Stock the canteen" :
@@ -1901,7 +1957,9 @@ void Interface::workForm(const Game& g,const Screen& ui,Rect b) {
         return yy;
     };
     float line=text(g.assignmentTitle(job,plan),y+210,17,1,evergreen);
-    line=text(time(plan.work[job].start)+" - "+time(plan.work[job].end)+"  /  "+jobInfo(g.jobAt(job)).room,line+4,12,1,faded);
+    const int workplace=g.mapWorkRoom(job,day);
+    const auto location=workplace>=0 ? g.prisonMap().rooms[workplace].name : jobInfo(g.jobAt(job)).room;
+    line=text(time(plan.work[job].start)+" - "+time(plan.work[job].end)+"  /  "+location,line+4,12,1,faded);
     if(g.storageEnabled()) line=text("Up to "+std::to_string(3*g.assignmentRate(job))+" cr for completed work",line+2,12,1,faded);
     label(dx,line+7,"DUTIES",10,evergreen,1);
     line=text(g.workDuty(job,plan),line+25,12,0,dark);
@@ -2437,6 +2495,8 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         location=g.expanded() && !g.atWork() ? "IN TRANSIT" : jobInfo(g.shift().job).room;
         for(auto& c:location) if(c>='a' && c<='z') c=char(c-'a'+'A');
     }
+    if(!g.confined() && (g.exitSceneProgress()>=1 || g.atWork()))
+        if(const int site=g.mapSceneRoom();site>=0) location=g.prisonMap().rooms[site].name;
     if(modern) {
         const auto stamp=ui.noticePause ? std::string("NOTICE / PAUSED") : ui.paused ? "PAUSED / "+location : location;
         const auto width=measure(stamp,11,1)+39;
@@ -2461,8 +2521,10 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         }
     }
     }
-    if(modern) sceneStatus(g,ui,room);
-    else notes(g,ui,room);
+    if(!g.prisonMap().outside) {
+        if(modern) sceneStatus(g,ui,room);
+        else notes(g,ui,room);
+    }
     if(g.phase()==Phase::Ready) intake(g,ui,rail,hasSave);
     else if(ended) {
         rect(rail,paper); rect({rail.x,rail.y,rail.w,4},gold);
@@ -2497,6 +2559,32 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         else if(ui.panel==Panel::GalleryHelp) galleryHelp(g,room);
         else if(g.encounters().maze && g.encounters().duel>=0 && g.field().clock.motion.enabled)
             button({room.x+room.w-168,room.y+20,148,28},"Help",Command::GalleryHelp,0);
+        if(g.prisonMap().outside && ui.panel==Panel::None) {
+            galleryTelevision(g,ui,{room.x+room.w-172,room.y+24,162,102});
+            if(g.encounters().duel>=0) galleryTelevision(g,ui,{room.x+room.w-172,room.y+139,162,86},g.encounters().duel);
+        }
+        return;
+    }
+    if(modern && g.prisonMap().outside) {
+        controls_.clear();prisonMapPanel(g,ui,room);
+        const Rect status{room.x,room.y+room.h+12,room.w,54};
+        illustratedCard(status,ink(0x3b514f),8);
+        label(status.x+14,status.y+17,"CORRIDORS",10,gold,1);
+        const auto context=wrap(g.prisonMap().line,14,status.w-28,3);
+        for(std::size_t i=0;i<std::min<std::size_t>(2,context.size());++i)
+            label(status.x+14,status.y+35+15*i,context[i],14,pale,3);
+        button({w-102,17,78,32},"Session",Command::SessionMenu,0);
+        if(ui.panel==Panel::Storage) storagePanel(g,ui,room);
+        else if(ui.panel==Panel::GalleryPack) galleryInventory(g,ui,room);
+        else if(ui.panel==Panel::GalleryHelp) prisonMapHelp(room);
+        else if(ui.panel!=Panel::None) {
+            panel(g,ui,room,false);
+            if(ui.panel==Panel::People) {
+                galleryTelevision(g,ui,{room.x+room.w-169,room.y+35,158,102});
+                if(ui.inmate>=0 && ui.inmate<actorCount)
+                    galleryTelevision(g,ui,{room.x+room.w-169,room.y+150,158,77},ui.inmate);
+            }
+        }
         return;
     }
     if(modern && ui.panel==Panel::None && (g.theft().item>=0 || g.escapeRoute()>=0)) {
@@ -2547,10 +2635,15 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
             for(auto i=c;i<controls_.size();++i) controls_[i].box.y+=dy;
         }
     } else seenPanel_=Panel::None;
+    if(ui.panel==Panel::None && g.prisonMap().eliFeed.lost() &&
+       (ended ? endingTime<4.3f : g.tick()-g.prisonMap().eliFeed.start<130))
+        galleryTelevision(g,ui,{room.x+room.w-251,room.y+51,236,114});
+    else if(modern && ui.panel==Panel::None && g.prisonMap().room>=0 && g.tick()<g.prisonMap().eliFeed.until)
+        galleryTelevision(g,ui,{room.x+room.w-251,room.y+51,236,114});
 }
 void Interface::sceneMarkers(Frame& frame,const Game& game,const Screen& ui,float cursorX,float cursorY,float time) {
     if(game.operations() && !ui.legacyControls) {
-        if(game.phase()!=Phase::Playing || ui.panel!=Panel::None || game.theft().item>=0 || game.encounters().duel>=0 || game.escapeRoute()>=0)
+        if(game.phase()!=Phase::Playing || game.prisonMap().outside || ui.panel!=Panel::None || game.theft().item>=0 || game.encounters().duel>=0 || game.escapeRoute()>=0)
             dismissWorldMenu(time);
         else sceneMenus(frame,game,ui,time);
         return;

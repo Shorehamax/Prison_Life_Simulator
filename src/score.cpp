@@ -20,8 +20,10 @@ int cue(const Game& game,bool tutorial) {
     if(tutorial) return 1;
     if(game.phase()!=Phase::Playing) return game.phase()==Phase::Ready ? 0 : 2+int(game.phase());
     if(game.encounters().duel>=0) return game.encounters().maze ? 121 : 120;
-    if(game.field().survey) return game.field().noticed ? 127 : 126;
     if(game.field().meeting) return 28;
+    if(const auto& map=game.prisonMap();map.outside)
+        return map.alarm ? 127 : map.operation>=0 ? 123+map.operation : 126;
+    if(game.field().survey) return game.field().noticed ? 127 : 126;
     if(game.encounters().maze) return 123+game.plan().kind;
     if(game.theft().item>=0) return 80+game.theft().challenge;
     if(game.atWork()) return (game.shift().round<3 ? 51 : 32)+jobIndex(game.shift().job);

@@ -19,7 +19,7 @@ struct LightData {
 enum class Hotspot {
     Locker, Timetable, Waste, Loot, Person, Door, Sink, Toilet, Bed, Table, Desk, Shelf,
     Window, Radio, Lamp, Fan, Heater, Eli, Shower, Shop, Meals, Workbench, Clinic,
-    Curtain, Ceiling, Phone, Fitting, DiningTable, WorkOfficer, RegistrationOfficer, TrainingRack, TeamStore
+    Curtain, Ceiling, Phone, Fitting, DiningTable, WorkOfficer, RegistrationOfficer, TrainingRack, TeamStore, MapStock
 };
 constexpr int hotspotKey(Hotspot kind,int item=0) {return int(kind)*128+item;}
 struct Frame {

@@ -56,20 +56,20 @@ constexpr std::array beats{
         "Open Move items in your locker to drag items between storage and inventory. Hold Shift to move a stack. Both have a weight limit.",
         "I'd like a lamp and whatever dignity is on sale.",color(0xa9c9bb),color(0xe5d2ad)},
     Beat{"Take the hints seriously",
-        "Listen to Eli's dialogue. The infirmary handles routine checks. The door's emergency call is for urgent problems, even during work.",
+        "Listen to Eli's dialogue. Check the wall timetable for infirmary hours. Call from the door if it's urgent, even during work.",
         "Read the written diagnosis in the locker. Try to keep food, water, sleep and company in balance. Several neglected needs can become dangerous together.",
         "The prescription says 'listen to your body.' Rude.",color(0xb9cedb),color(0xd8e3d0)},
     Beat{"Know what you're risking",
         "Unattended stock can sometimes be stolen through a timed challenge. Getting caught can mean fines, lost privileges or time in the booth.",
         "Ask someone about a group bid. Show your kit or hear their offer. Courage, trust and a looming execution date all matter.",
         "Management calls this 'discouraging initiative.'",color(0xb7b5c2),color(0xd8c8bf)},
-    Beat{"Read the gallery signs",
-        "Move with WASD or arrows. Hold Shift to run with your crew. Scroll the crew row below Eli to see more teammates. A green sign means the gallery is open to visitors.",
-        "Amber means closing soon. Red means you are in restricted space. Use Help for the rules. Pin the chart or ask someone for sketches to keep what you have learned.",
-        "My pass says visitor. My pockets have no such permit.",color(0x9fc6bb),color(0xe3ce9b)},
+    Beat{"Listen in the corridors",
+        "Slip out from a door or start an operation from the board. Move with WASD or arrows, and hold Shift to run. Take stairwells between floors.",
+        "Green means clear, amber means someone is near, and red means Eli has been spotted. Trips through the map are unescorted. Use a door to enter a room.",
+        "I swear I'm taking the scenic route.",color(0x9fc6bb),color(0xe3ce9b)},
     Beat{"Take your turn",
         "The gym shares common-area hours. Wait for a station or buy equipment for your cell. Training improves strength, stamina, recovery and what Eli can carry.",
-        "Fights in the wing use rounds. In a gallery the patrol clock keeps running, even while you brace. Surrender ends the encounter and brings Eli back to face a ruling.",
+        "Keep an eye on CCTV and hazards. The map in the locker records the corridors you've explored.",
         "My training partner is gravity. Undefeated.",color(0xe7b785),color(0xf1d8a8)},
     Beat{"Call the crew",
         "Draft the guest list, jobs and cuts at your locker. Whistle from Eli's dot or find each teammate in person. An absent name still needs a briefing.",
@@ -89,7 +89,7 @@ std::string timecode(float seconds) {
     return std::to_string(total/60)+(remainder<10 ? ":0" : ":")+std::to_string(remainder);
 }
 
-enum class HeldProp { None, Spoon, Pencil };
+enum class HeldProp { None, Spoon, Pencil, Parcel, Key, Tool };
 
 struct CartoonPose {
     float reach{}, lift{}, stride{}, sit{}, lean{};
@@ -358,6 +358,18 @@ void TutorialArt::cast(float x,float ground,float s,Cast who,CartoonPose pose) {
         const Point tip{hand[0]+dir*8*s,hand[1]+11*s};
         segment({hand[0]-dir*7*s,hand[1]-9*s},tip,3,shade);
         segment(hand,tip,1.7,amber);
+    } else if(pose.held==HeldProp::Parcel) {
+        const float left=hand[0]+(dir<0 ? -18.f : -3.f)*s;
+        card(left,hand[1]-13*s,21*s,20*s,3*s,oak,2*s);
+        round(left+7*s,hand[1]-12*s,6*s,17*s,1.5f*s,amber);
+    } else if(pose.held==HeldProp::Key) {
+        const Point tip{hand[0]+dir*19*s,hand[1]-3*s};
+        disc(hand[0],hand[1],6*s,amber);disc(hand[0],hand[1],3*s,shade);
+        segment(hand,tip,3,amber);segment(tip,{tip[0],tip[1]+6*s},3,amber);
+    } else if(pose.held==HeldProp::Tool) {
+        const Point tip{hand[0]+dir*17*s,hand[1]-20*s};
+        segment(hand,tip,5,oak);
+        segment({tip[0]-dir*9*s,tip[1]-5*s},{tip[0]+dir*7*s,tip[1]+6*s},7,denim);
     }
 }
 
@@ -398,11 +410,29 @@ void Interface::portrait(float x,float ground,float scale,int actor,bool speakin
 void Interface::galleryTelevision(const Game& game,const Screen& ui,Rect b,int actor) {
     const auto& map=game.plan();
     const auto& motion=game.field().clock.motion;
-    const auto& body=actor<0 ? motion.eli : motion.crew[actor];
-    const bool alarm=game.field().noticed;
-    const bool open=game.lawfulSurvey();
+    const auto& prison=game.prisonMap();
+    const auto& feed=actor<0 ? prison.eliFeed : prison.actors[actor].feed;
+    const bool global=prison.outside || prison.room>=0 || feed.lost();
+    const auto action=global && (feed.lost() || game.tick()<feed.until) ? feed.action : FeedAction::Idle;
+    auto& playback=feeds_[actor<0 ? actorCount : actor];
+    if(playback.start!=feed.start || playback.serial!=feed.serial) playback={feed.start,feed.serial,uiSeconds_};
+    const float duration=std::clamp(float(feed.until-feed.start)/stepsPerSecond,.25f,1.9f);
+    const float beat=ui.reduced ? .53f : saturate(std::max(float(game.tick()-feed.start)/stepsPerSecond,uiSeconds_-playback.shownAt)/duration);
+    GalleryBody place;
+    if(global) {
+        const auto p=actor<0 ? prison.position : prison.actors[actor].position;
+        const auto past=actor<0 ? prison.previous : prison.actors[actor].previous;
+        place.x=p.x;place.y=p.y;place.previousX=past.x;place.previousY=past.y;
+        place.running=actor<0 ? (prison.keys&gallerySprint) && prison.breath>1100 :
+            prison.actors[actor].searching || prison.actors[actor].running;
+        place.winded=actor<0 && prison.breath<=1100;
+    }
+    const auto& body=global ? place : actor<0 ? motion.eli : motion.crew[actor];
+    const bool pursued=global && (actor<0 ? prison.watcher>=0 : prison.actors[actor].pursuitUntil>game.tick());
+    const bool alarm=global ? pursued || (prison.alarm && (actor<0 || prison.actors[actor].floor==prison.floor)) : game.field().noticed;
+    const bool open=global ? !alarm : game.lawfulSurvey();
     const bool stopped=actor<0 ? game.encounters().duel>=0 : map.members[actor].state==Caught;
-    const bool safe=actor>=0 && map.members[actor].state==Clear;
+    const bool safe=actor>=0 && (global ? prison.actors[actor].room>=0 : map.members[actor].state==Clear);
     const float elapsed=ui.reduced ? 0.f : uiSeconds_;
     const float pulse=ui.reduced ? .6f : .5f+.5f*std::sin(elapsed*5+actor*.3f);
     const bool moving=body.x!=body.previousX || body.y!=body.previousY;
@@ -414,6 +444,29 @@ void Interface::galleryTelevision(const Game& game,const Screen& ui,Rect b,int a
         illustratedCard(b,color(0xa36a4e),10);
         round({b.x+4,b.y+4,b.w-8,b.h-7},8,color(0xcb9567));
         round({glass.x-2,glass.y-2,glass.w+4,glass.h+4},8,color(0x242e29));
+    }
+    if(global && feed.lost()) {
+        round(glass,4,color(0x313638));
+        const int columns=crew ? 23 : 43,rows=crew ? 7 : 14;
+        const float dw=(glass.w-6)/columns,dh=(glass.h-5)/rows;
+        const unsigned frame=ui.reduced ? 1u : unsigned(uiSeconds_*14);
+        for(int j=0;j<rows;++j) for(int i=0;i<columns;++i) {
+            unsigned n=frame*0x9e3779b9u+unsigned(i*213+j*379)+unsigned((actor+1)*23);
+            n=(n^(n>>14))*0x85ebca6bu;n^=n>>13;
+            const float v=.2f+.44f*float(n&255)/255;
+            rect({glass.x+3+i*dw,glass.y+2.5f+j*dh,dw-.4f,dh-.5f},Ink{v*.97f,v,v*1.04f,.8f});
+        }
+        const std::string_view loss=feed.action==FeedAction::Dead ? "Deceased" : feed.action==FeedAction::Caught ? "Detained" : "Disconnected";
+        const float width=std::min(glass.w-8,crew ? 76.f : 145.f),height=crew ? 16.f : 36.f;
+        const Rect tag{glass.x+(glass.w-width)*.5f,glass.y+(glass.h-height)*.5f,width,height};
+        round(tag,3,color(0x20272a,.95f));
+        const float size=crew ? 8.f : 13.f;
+        label(tag.x+(tag.w-measure("SIGNAL LOST",size,1))/2,tag.y+(crew ? 11 : 15),"SIGNAL LOST",size,color(0xf9d9b7),1);
+        const std::string who=actor<0 ? "Eli Mercer" : feed.name.empty() ? game.personName(actor) : feed.name;
+        if(!crew) label(tag.x+(tag.w-measure(loss,10,1))/2,tag.y+29,loss,10,color(0xf2a389),1);
+        label(b.x+7,b.y+b.h-(crew ? 13 : 12),who,crew ? 9.f : 10.f,color(0xf6ddb6),1);
+        if(crew) label(b.x+7,b.y+b.h-3,loss,8,color(0xf2a389),1);
+        return;
     }
     round(glass,crew ? 3 : 6,alarm ? color(0x73524c) : open ? color(0x759b87) : color(0x586e70));
     const float sway=(body.x+body.y)/(float(galleryUnit)*3);
@@ -434,15 +487,26 @@ void Interface::galleryTelevision(const Game& game,const Screen& ui,Rect b,int a
     const float phase=body.running ? 13.f : 8.f;
     const float bob=moving && !ui.reduced ? std::sin(elapsed*phase)*2.3f : 0.f;
     const float portraitX=glass.x+glass.w*(crew ? .50f : .36f)+bob*direction;
-    TutorialArt art(*this,portraitX,lower+(crew ? 26.f : 31.f+tight*20),1.f,elapsed+actor*.13f,ui.reduced);
-    Cast who=actor<0 ? eli : actor%2 ? noa : vic;
+    if(moving && body.running && !ui.reduced) {
+        for(int i=0;i<5;++i) {
+            const float sweep=std::fmod(elapsed*(pursued ? 1.7f : 1.2f)+i*.19f,1.f);
+            const float offset=direction>0 ? 1.f-sweep : sweep;
+            const float x=glass.x+6+offset*(glass.w-27);
+            round({x,glass.y+10+(glass.h-18)*i/4,7+11*sweep,1.3f},1,color(0xffedb9,.21f+.13f*pulse));
+        }
+    }
+    const float bump=action==FeedAction::ForceDoor && !ui.reduced ? std::sin(beat*55.f)*4.f*std::sin(beat*pi) : 0.f;
+    TutorialArt art(*this,portraitX+bump,lower+(crew ? 26.f : 31.f+tight*20),1.f,
+        elapsed*(body.running ? 1.38f : 1.f)+actor*.13f,ui.reduced);
+    const bool officer=actor>=0 && Game::isWarden(actor);
+    Cast who=actor<0 ? eli : officer ? guard : (actor%2 ? noa : vic);
     auto fabric=[](float r,float g,float b){return Ink{std::sqrt(r),std::sqrt(g),std::sqrt(b),1};};
     if(actor>=0) {
         who.skin=std::array{fabric(.45f,.25f,.16f),fabric(.26f,.152f,.099f),fabric(.57f,.342f,.22f),
             fabric(.39f,.20f,.129f),fabric(.49f,.30f,.20f)}[actor%5];
-        who.shirt=std::array{fabric(.116f,.231f,.29f),fabric(.20f,.33f,.28f),fabric(.32f,.151f,.069f),fabric(.19f,.235f,.232f)}[actor%4];
+        if(!officer) who.shirt=std::array{fabric(.116f,.231f,.29f),fabric(.20f,.33f,.28f),fabric(.32f,.151f,.069f),fabric(.19f,.235f,.232f)}[actor%4];
         who.glasses=actor%5==1;who.beard=actor%4==2;
-        if(const auto* stock=game.personalGifts(actor)) for(int id=0;id<garmentCount;++id)
+        if(const auto* stock=officer ? nullptr : game.personalGifts(actor)) for(int id=0;id<garmentCount;++id)
             if(garments[id].kind==GarmentKind::Top && stock->clothes[id].state==GarmentState::InLocker) {
                 const auto& c=garments[id].colour;
                 who.shirt=fabric(c[0],c[1],c[2]);
@@ -453,10 +517,64 @@ void Interface::galleryTelevision(const Game& game,const Screen& ui,Rect b,int a
     }
     const auto begin=vertices_->size();
     const float expression=stopped ? -.95f : body.winded ? -.63f : alarm ? -.34f : open || safe ? .53f : .1f;
-    art.cast(0,0,tight,who,{.reach=body.running ? .37f : stopped ? .10f : .16f,
+    CartoonPose pose{.reach=body.running ? .37f : stopped ? .10f : .16f,
         .lift=moving ? .32f+bob*.05f : .23f,.stride=moving ? .55f : 0.f,
         .lean=body.running ? .8f : stopped ? -.26f : body.winded ? .4f : .10f,
-        .left=direction<0,.talking=body.winded || stopped,.expression=expression});
+        .left=direction<0,.talking=body.winded || stopped,.expression=expression};
+    const float swing=ui.reduced ? .68f : std::abs(std::sin(beat*pi*2.25f));
+    std::string event;
+    switch(action) {
+        case FeedAction::PickUp:
+            event=crew || feed.subject<0 || feed.subject>=int(findNames.size()) ? "Picking up an item" : std::string("Picked up ")+findNames[feed.subject];pose.sit=.53f*std::sin(beat*pi);pose.lean=.85f;pose.reach=.61f;
+            pose.lift=.10f+.43f*beat;pose.held=beat>.37f ? HeldProp::Parcel : HeldProp::None;
+            if(beat<.50f) round({portraitX+10,lower-11,12,7},2,color(0xc3a374));
+            break;
+        case FeedAction::Unlock: event="Turning the key";pose.held=HeldProp::Key;pose.reach=.50f+.16f*swing;pose.lean=.37f;pose.lift=.49f+.12f*swing;break;
+        case FeedAction::ForceDoor: event="Forcing the door";pose.reach=.52f*swing;pose.lift=.34f+.44f*swing;pose.expression=-.79f;pose.lean=.55f+.50f*swing;pose.held=HeldProp::Tool;break;
+        case FeedAction::OpenDoor: event="Opening the door";pose.reach=.57f;pose.lift=.53f;pose.stride=beat*.70f;break;
+        case FeedAction::SlipOut: event="Slipping away";pose.lean=.47f;pose.sit=.24f;pose.stride=.48f;break;
+        case FeedAction::Stairs: event="Taking the stairs";pose.stride=.91f;pose.lean=.52f;pose.lift=.40f;break;
+        case FeedAction::Speak: event="Talking";pose.reach=.28f+.32f*swing;pose.lift=.30f+.19f*swing;pose.talking=actor>=0 ? beat>.2f : beat<.65f;break;
+        case FeedAction::Listen:
+            event="Listening";pose.lean=.22f+.28f*swing;pose.lift=.12f+.26f*swing;pose.talking=false;break;
+        case FeedAction::Whistle: event="Calling the crew";pose.lift=.89f;pose.reach=.12f;pose.talking=beat<.64f;break;
+        case FeedAction::Fight: event="In a confrontation";pose.lift=.59f;pose.reach=.18f+.55f*swing;pose.lean=.62f;pose.expression=-.85f;break;
+        case FeedAction::Search: event="Searching";pose.lift=.46f;pose.stride=.65f;pose.lean=.41f;break;
+        case FeedAction::Dig: event="Working underground";pose.sit=.37f;pose.reach=.5f;pose.lift=.45f+.15f*(ui.reduced ? .4f : std::sin(elapsed*8));pose.held=HeldProp::Tool;pose.lean=.72f;break;
+        case FeedAction::Surrender: event="Hands up";pose.lift=1.17f;pose.reach=.12f;pose.lean=-.43f;pose.expression=-.81f;break;
+        default: break;
+    }
+    const bool usesDoor=action==FeedAction::OpenDoor || action==FeedAction::Unlock || action==FeedAction::ForceDoor;
+    if(usesDoor) {
+        const float w=std::min(glass.w*.25f,26.f),h=glass.h*.69f;
+        const float dx=std::min(glass.x+glass.w-w-4,portraitX+14+bump),dy=lower-h-3;
+        round({dx,dy,w,h},3,color(0x302d29));
+        const float opening=action==FeedAction::ForceDoor ? smooth(saturate((beat-.46f)*3)) : smooth(saturate((beat-.32f)*2));
+        rect({dx+2,dy+2,(w-4)*(1-.67f*opening),h-4},color(alarm ? 0x997062 : 0x81947d));
+        point(dx+3+(w-7)*(1-.67f*opening),dy+h*.61f,crew ? 1.3f : 2.f,color(0xffdb89));
+    }
+    if(action==FeedAction::ForceDoor && !ui.reduced && beat>.32f && beat<.88f) {
+        for(int i=0;i<6;++i) {
+            const float hit=std::fmod(beat*3+i*.11f,1.f);
+            const float x=std::clamp(portraitX+17+hit*(9+i*2),glass.x+5,glass.x+glass.w-6);
+            point(x,lower-12-hit*(9+i%3*4),1.25f+(i%2)*.55f,color(0xf7bd79,(1-hit)*.8f));
+        }
+    }
+    if(action==FeedAction::Stairs) for(int i=0;i<4;++i) {
+        const float x=std::clamp(portraitX-18+i*7+beat*3,glass.x+4,glass.x+glass.w-15);
+        round({x,lower-5-i*3,12,3},1,color(0xb4a887,.75f));
+    }
+    if(pursued && action==FeedAction::Idle) {
+        const float offset=crew ? 21.f : 41.f;
+        TutorialArt chase(*this,portraitX-offset,lower+(crew ? 25.f : 33.f+tight*20),1.f,elapsed*1.16f,ui.reduced);
+        chase.cast(0,0,tight*.83f,guard,{.reach=.40f,.lift=.30f,.stride=.78f,.lean=.78f,.left=direction<0,.expression=-.78f});
+    }
+    art.cast(0,0,tight,who,pose);
+    if(action==FeedAction::Whistle || action==FeedAction::Speak) {
+        const float gap=crew ? 2.5f : 4.7f;
+        for(int i=0;i<3;++i) point(portraitX+i*gap+12,glass.y+11-i*.7f,crew ? 1.25f : 1.8f,
+            color(0xffe6aa,.3f+.5f*std::abs(std::sin(elapsed*7-i*.9f))));
+    }
     for(auto i=begin;i<vertices_->size();++i) {
         auto& v=(*vertices_)[i];
         v.x=std::clamp(v.x,(glass.x+1)*scale_,(glass.x+glass.w-1)*scale_);
@@ -467,8 +585,8 @@ void Interface::galleryTelevision(const Game& game,const Screen& ui,Rect b,int a
         rect({glass.x+4,glass.y+3+std::fmod(elapsed*21,glass.h-9),glass.w-8,2},color(0xd4e9c8,.20f));
     }
     const float statusX=glass.x+glass.w*.57f;
-    const std::string_view status=stopped ? (actor<0 ? "Stopped by patrol" : "Detained") : safe ? "At the exit" :
-        body.winded ? "Out of breath" : body.running ? "Running" : moving ? "Moving" : alarm ? "On alert" : "Taking stock";
+    const std::string status=!event.empty() ? event : stopped ? (actor<0 ? "Stopped by patrol" : "Detained") : safe ? (global ? "Indoors" : "At the exit") :
+        body.winded ? "Out of breath" : pursued ? "Evading the patrol" : body.running ? "Running" : moving ? "Moving" : alarm ? "On alert" : "Taking stock";
     const auto colour=stopped || alarm ? color(0xffaa81) : color(0xe1efc4);
     if(crew) {
         const auto shortLabel=[&](std::string words,float y,float size,Ink shade) {

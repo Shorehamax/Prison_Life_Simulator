@@ -25,6 +25,7 @@ std::string Game::socialWords(int actor,std::string key) {
     return lines[(start+used)%lines.size()];
 }
 void Game::tellContact(int actor,std::string words) {
+    if(atlas_.outside || atlas_.room>=0) {mapFeed(FeedAction::Speak,actor);mapFeed(FeedAction::Speak,-1,actor);}
     contactLabel_=personName(actor);contactLine_=std::move(words);
     subtitle_={"",contactLabel_,contactLine_,tick_+std::max<Tick>(260,contactLine_.size()*2)};
 }
@@ -155,6 +156,7 @@ void Game::socialAction(int code) {
     const auto action=SocialMove(move);
     if(action==SocialMove::Open) {
         record();if(m.generation!=c.generation) {m={};m.generation=c.generation;}
+        if(atlas_.enabled) {mapContact(id);atlas_.chatTurns=0;}
         s.chatActor=id;s.topic=-1;
         if(m.quietUntil>tick_) {s.stage=ChatStage::Refused;tellContact(id,socialWords(id,"chat_space"));return;}
         m.pressure=0;++m.visits;
@@ -180,9 +182,24 @@ void Game::socialAction(int code) {
         } else tellContact(id,socialWords(id,m.pressure==1 ? "chat_warn" : "chat_last"));
         return;
     }
+    if(atlas_.enabled && action==SocialMove::ChangeSubject && s.stage==ChatStage::Talking) {
+        record();s.stage=ChatStage::Choosing;s.topic=-1;
+        tellContact(id,"Sure. What else was on your mind?");return;
+    }
+    if(atlas_.enabled && action==SocialMove::Disagree && s.stage==ChatStage::Talking) {
+        record();++atlas_.chatTurns;
+        const bool uneasy=c.personality==3 || c.regard<-10 || atlas_.chatTurns>=4;
+        if(uneasy) {
+            setContactRegard(id,-2);s.stage=ChatStage::Answered;
+            tellContact(id,"We can leave it there. I don't want to spend the afternoon arguing.");
+        } else tellContact(id,"I see how you got there. Here's what I still disagree with. "+
+            socialWords(id,std::string("more_")+topicKeys[s.topic]));
+        return;
+    }
     int topic=move-int(SocialMove::Topic);
     if(topic>=0 && topic<int(smallTopics.size()) && (s.stage==ChatStage::Choosing || s.stage==ChatStage::Answered)) {
         record();s.topic=topic;
+        if(atlas_.enabled) atlas_.chatTurns=0;
         if(privateTopic(topic) && (c.personality==2 || c.personality==5 || c.regard<-10) && c.regard<28) {
             setContactRegard(id,-2);s.stage=ChatStage::Refused;m.quietUntil=tick_+35*minuteSteps();
             tellContact(id,socialWords(id,"chat_private"));return;
@@ -207,6 +224,24 @@ void Game::socialAction(int code) {
         setContactRegard(id,1+(action==SocialMove::Ask && c.personality==4));m.lastReward=tick_;
     }
     m.topicDay[s.topic]=calendarDay()+1;
-    tellContact(id,socialWords(id,std::string(action==SocialMove::Ask ? "more_" : "heard_")+topicKeys[s.topic]));
+    auto reply=socialWords(id,std::string(action==SocialMove::Ask ? "more_" : "heard_")+topicKeys[s.topic]);
+    if(atlas_.enabled) {
+        ++atlas_.chatTurns;
+        auto& note=atlas_.notes[id];
+        mapContact(id);note.topic=s.topic;note.day=int(calendarDay());
+        const int interest=int(mixSeed(seed_+id*691u+c.generation*83u+s.topic*137u)%8);
+        note.observation=smallTopics[s.topic];
+        note.observation+=interest>=3 || c.regard>18 ? " seemed to hold their interest." : " may be a touchy subject.";
+        const int patience=std::clamp(2+interest/3+c.regard/28-(atWork() ? 1 : 0),1,6);
+        if(atlas_.chatTurns>=patience) {
+            s.stage=ChatStage::Answered;
+            reply+=' ';reply+=socialWords(id,"chat_bye");
+            if(c.regard<12 || atWork()) {s.stage=ChatStage::Closed;s.chatActor=-1;s.topic=-1;}
+        } else {
+            s.stage=ChatStage::Talking;
+            if(atlas_.chatTurns>1) reply=c.personality==3 ? "I don't see it that way. "+reply : reply+" What do you think?";
+        }
+    }
+    tellContact(id,std::move(reply));
 }
 }

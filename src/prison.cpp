@@ -162,6 +162,7 @@ std::string Game::dailyNotice(Tick day) const {
     out<<"\n\n";
     for(unsigned i=0;i<plan.meals.size();++i) out<<services[i]<<" / "<<timeRange(plan.meals[i])<<"\n";
     out<<"Shop / "<<timeRange(plan.shop)<<"\nCommon area / "<<timeRange(plan.common)<<"\n";
+    if(atlas_.scheduledClinic) out<<"Infirmary / "<<timeRange(infirmaryHours(day))<<"\n";
     if(day==0) out<<(operations_ ? "First work forms go up around nine this morning.\n" : "Intake day. The first work bookings open this evening.\n");
     return out.str();
 }
@@ -181,12 +182,29 @@ void Game::initPrison() {
     if(operations_) initServices();
     refillLoot();
 }
+TimeWindow Game::infirmaryHours(Tick day) const {
+    if(!operations_ || day<0) return {};
+    if(!atlas_.scheduledClinic) return clinicHours;
+    const auto week=unsigned(day/7),weekday=unsigned(day%7);
+    const unsigned rota=mixed(seed_^0xdb61794du^week*9433u);
+    const unsigned count=2+(rota%2);
+    // Intake has a consultation so short sentences get a chance to see the nurse.
+    const unsigned first=week ? (rota>>4)%7 : 0;
+    const unsigned stride=2+(rota>>17)%3;
+    for(unsigned n=0;n<count;++n) if((first+n*stride)%7==weekday) {
+        const auto shift=mixed(rota+weekday*5917u);
+        const int opens=600+15*int(shift%7);
+        return {opens,opens+105+15*int((shift>>9)%3)};
+    }
+    return {};
+}
 bool Game::facilityOpen(PublicPlace place) const {
     if(!communal_ || prison_.lockdown) return false;
     const int minute=hourMinute(tick_,minuteSteps());
     if(place==PublicPlace::Corner) return community_ && communityState_.cornerOrigin!=PublicPlace::Corner &&
         communityState_.cornerOrigin!=PublicPlace::Cell && facilityOpen(communityState_.cornerOrigin);
-    if(place==PublicPlace::Infirmary) return operations_ && (clinicHours.contains(minute) || (prison_.place==place && visit_.clinic!=ClinicCare::None));
+    if(place==PublicPlace::Infirmary) return infirmaryHours(calendarDay()).contains(minute) ||
+        (operations_ && prison_.place==place && visit_.clinic!=ClinicCare::None);
     if(place==PublicPlace::Showers) return operations_ && prison_.plan.shower.contains(minute);
     if(place==PublicPlace::Dining) return mealIndex(prison_.plan,minute)>=0;
     if(place==PublicPlace::Shop) return prison_.plan.shop.contains(minute);
@@ -766,7 +784,7 @@ void Game::updatePrison() {
         if(!inCorner() && communityState_.cornerGuest>=0) communityState_.cornerGuest=-1;
         updateCommunity(minute);
     }
-    if(prison_.place!=PublicPlace::Cell && !facilityOpen(prison_.place) && prison_.plate<0 && !needsDiningTable()) {
+    if(atlas_.room<0 && prison_.place!=PublicPlace::Cell && !facilityOpen(prison_.place) && prison_.plate<0 && !needsDiningTable()) {
         if(operations_) {
             if(prison_.place==PublicPlace::Showers && task_.request.id) cutTask();
             beginSceneExit();serviceSpeech("venue_close","Duty desk");

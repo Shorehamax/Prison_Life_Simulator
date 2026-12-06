@@ -2058,6 +2058,9 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
     const bool corner=game.inCorner();
     const bool showers=game.publicPlace()==PublicPlace::Showers;
     const bool clinic=game.publicPlace()==PublicPlace::Infirmary;
+    const auto& atlas=game.prisonMap();
+    const PrisonRoom* mapped=atlas.room>=0 ? &atlas.rooms[atlas.room] : nullptr;
+    const bool annex=mapped && !store && !shared && !corner && !showers && !clinic;
     const bool maintenance=game.operations() && shift.showerMaintenance && game.atWork();
     const float footExit=game.exitSceneProgress(alpha);
     const auto& custody=game.caughtCue();
@@ -2076,11 +2079,15 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
     const float progress=outbound ? journey : 1-journey;
     const bool passage=finalWalk || leaving || caughtPlayer || marketTransit || (travel && progress>=.34f && progress<.70f);
     const bool onShift=inShift && (!travel || progress>=.70f);
-    const bool cell=!yard && !onShift && !passage && !store && !shared && !corner && !showers && !clinic;
+    const bool cell=!yard && !onShift && !passage && !store && !shared && !corner && !showers && !clinic && !annex;
     if(passage && (caughtPlayer || leaving || finalWalk)) frame.world=corridor_;
     else if(booth) frame.world=holding_;
     else if(cell) frame.world=game.renovations() ? renovatedFurnishings_ :
         game.progressive() ? routineFurnishings_ : game.choreography() ? careFurnishings_ : furnishings_;
+    else if(annex && !passage) {
+        constexpr std::array interior{0,4,8,2,7,8,1,1,0,6,15,13,9,4,3,10,7,9,8,12,8,9,9};
+        frame.world=mapped->kind==MapRoom::Cell ? furnishings_ : mapped->kind==MapRoom::Yard ? yard_ : rooms_[interior[int(mapped->kind)]];
+    }
     else frame.world=game.operations() && shift.job==Action::WasteCollection && onShift && shift.round==0 ? corridor_ : clinic ? infirmary_ : showers || maintenance ? showers_ : corner ? corner_ : dining ? dining_ : common ? common_ : gym ? gym_ : store || stockFloor ? canteen_ : yard ? yard_ : passage ? corridor_ : rooms_[jobIndex(shift.job)];
     frame.nonShadowVertices=cell && !booth ? skyVertices_ : 0;
     frame.transition=finalWalk ? smooth((endingTime-3.67f)/.90f) : leaving || caughtPlayer ? .67f*(1-smooth(std::min(leaving ? footExit : caughtProgress,1-(leaving ? footExit : caughtProgress))*8.f)) : marketTransit ? .80f*(1-smooth(std::min(journey,1-journey)/.16f)) :
@@ -2706,12 +2713,30 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
             if(showers) mark({1.28f,1.64f,-2.10f},Hotspot::Shower,"Shower stall");
             if(onShift && game.atWork())
                 mark(v.resident+Vec{.14f,1.15f,.32f},Hotspot::Workbench,"Work station");
-            if((!onShift && (shared || store || corner || showers || clinic)) || (onShift && game.atWork())) {
+            if(mapped && (mapped->stock>0 || mapped->kind==MapRoom::Utility) && mapped->kind!=MapRoom::Cell) {
+                const Vec box{2.06f,.37f,.95f+mapped->fittings*.11f};
+                m.bevelBox(box,{.72f,.71f,.53f},.025f,endGrain);
+                for(int i=0;i<std::min(mapped->stock,3);++i)
+                    m.bevelBox(box+Vec{-.21f+.22f*i,.45f,0},{.16f,.18f,.24f},.012f,i%2 ? maroon : linen);
+                mark(box+Vec{0,.57f,.16f},Hotspot::MapStock,"Loose supplies");
+            }
+            if(annex) {
+                const auto people=game.mapPeopleNearby();
+                int i=0;
+                for(int actor:people) {
+                    const Vec at{-1.55f+(i%4)*.68f,0,-1.46f+(i/4)*.62f};
+                    backgroundPrisoner(m,at,1.9f,actor,reduced ? 0.f : story,0,0,game.isWarden(actor));
+                    mark(at+Vec{0,1.43f,.17f},Hotspot::Person,game.personName(actor).c_str(),actor);
+                    if(++i>=8) break;
+                }
+            }
+            if((!onShift && (shared || store || corner || showers || clinic || annex)) || (onShift && game.atWork())) {
                 const Vec exit=clinic ? Vec{3.19f,0,-2.99f} : dining ? Vec{-6.92f,0,-3.13f} :
-                    gym ? Vec{3.30f,0,-3.71f} : common ? Vec{4.48f,0,-5.22f} : store ? Vec{2.83f,0,-2.37f} :
-                    showers ? Vec{-3.37f,0,-.61f} : onShift ? Vec{2.18f,0,-1.47f} : Vec{1.78f,0,-2.98f};
-                const float yawAngle=dining || showers ? pi*.5f : 0.f;
+                    gym ? Vec{3.30f,0,-3.71f} : common ? Vec{4.48f,0,-5.22f} : store ? Vec{3.86f,0,.27f} :
+                    showers ? Vec{-3.37f,0,-.61f} : annex ? Vec{2.76f,0,-1.04f} : onShift ? Vec{2.18f,0,-1.47f} : Vec{1.78f,0,-2.98f};
+                const float yawAngle=store ? -pi*.5f : dining || showers ? pi*.5f : 0.f;
                 const auto offset=[&](Vec p){return exit+yaw(p,yawAngle);};
+                if(store) m.box(offset({0,1.43f,-.15f}),{1.54f,2.86f,.18f},plaster,yawAngle);
                 m.box(offset({0,1.15f,0}),{.88f,2.29f,.10f},hallSteel,yawAngle);
                 m.box(offset({0,1.13f,.064f}),{.68f,2.05f,.043f},wallGreen,yawAngle);
                 m.box(offset({0,1.66f,.098f}),{.35f,.25f,.03f},Matl{{.31f,.45f,.48f},.45f,0,.17f},yawAngle);

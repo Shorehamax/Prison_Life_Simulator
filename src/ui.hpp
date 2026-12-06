@@ -5,7 +5,7 @@ namespace wd {
 enum class Command {
     None, ChooseDays, Begin, Action, Speed, Pause, Tab, Log, Report,
     ClosePanel, Restart, Save, Load, OrbitHome, CloseCamera, Motion, Export, Help, Sound, Market, Escape, Pack, Buy, Page, WorkInput, Stop, Switch, Route, Commit, Decision, SentenceType, Supplies, Progress, BuySupply, Upgrades, Install, HealthReport, Schedule, ShopEnter, ShopLeave, ShopShelf, ShopPage, Trade, Permit, Quota, TheftStart, TheftChoice, Facility, Daily, DailyPage, DayReview, Book, Food, PublicTab, SelectInmate, Social, FileIncident, Pantry, SaveSlot, LoadSlot, People, PeopleTab, ChooseTopic, ChooseGood, OfferPrice, Contact, EditEstimate, GoodsPage, SellProperty, SellTab, SaleItem, Console, ConsoleRun, WorldObject, Locker, LockerTab, LockerPage, LockerSelect, HomeAction, RotaSelect, RotaFilter, WorkApply, ApplicationMode, AskWork, SessionMenu, ShopCounter, PersonMenu, MenuScroll, RemoveQueuedActivity, CanteenMenu, SelectDish, CollectTray, SitAtTable, RefuseWork, WorkForm, FormTab, FormPage, FormJob, FormChoice, FormMethod, FileWorkForm,
-    Encounter, DealOffer, DealWant, DealCash, DealQuantity, MapDistrict, DealPage, DealDecline, SocialChoice, BidReply, DealSubmit, SetWanted, PlanBoard, PlanTab, PlanKit, PlanPerson, PlanOrder, PlanLaunch, FieldOpen, FieldDo, FieldIndex, FieldRecipient, FieldZoom, Music, Tutorial, TutorialPlay, TutorialShuttle, TutorialSkip, TutorialTimeline, TeamLocker, GalleryHelp, GalleryCrewOffset, GalleryInventory, PackTab, PackPage, Inventory, StorageItem, StorageScroll, StorageAction, DeliveryChoice, StorageOrder
+    Encounter, DealOffer, DealWant, DealCash, DealQuantity, MapDistrict, DealPage, DealDecline, SocialChoice, BidReply, DealSubmit, SetWanted, PlanBoard, PlanTab, PlanKit, PlanPerson, PlanOrder, PlanLaunch, FieldOpen, FieldDo, FieldIndex, FieldRecipient, FieldZoom, Music, Tutorial, TutorialPlay, TutorialShuttle, TutorialSkip, TutorialTimeline, TeamLocker, GalleryHelp, GalleryCrewOffset, GalleryInventory, PackTab, PackPage, Inventory, StorageItem, StorageScroll, StorageAction, DeliveryChoice, StorageOrder, PrisonMap, MapFloor, ProfileActor, ProfilePage, DealCatalog
 };
 inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
     switch(action) {
@@ -30,6 +30,7 @@ struct Screen {
     Game::TradeBasket dealDraft{};
     std::optional<Game::TradeBasket> dealCounter;
     int mapDistrict{},galleryCrewOffset{};
+    int mapFloor=-1,profileActor=-1,profilePage{};
     int packActor=eliSlot,packTab{},packPage{};
     StorageSite delivery=StorageSite::Cell, storageSite=StorageSite::Cell;
     std::array<int,2> storageScroll{};
@@ -38,6 +39,7 @@ struct Screen {
     bool dragStack{};
     bool incomingBid{},haulDeferred{};
     std::array<int,2> dealPages{};
+    int dealCatalog=-1,dealCatalogPage{};
     std::string dealReply;
     bool editEstimate{}, devSpecs{};
     int lockerTab{}, lockerPage{}, lockerItem=-1, paperJob=-1, objectItem=-1, applicationMode{};
@@ -106,6 +108,10 @@ private:
     void planBoard(const Game& game,const Screen& ui,Rect room);
     void arcadePanel(const Game& game,const Screen& ui,Rect room);
     void galleryPanel(const Game& game,const Screen& ui,Rect room);
+    void prisonMapPanel(const Game& game,const Screen& ui,Rect room);
+    void prisonMapHelp(Rect room);
+    void prisonSketchBoard(const Game& game,const Screen& ui,Rect room);
+    void profileBoard(const Game& game,const Screen& ui,Rect room);
     void galleryHelp(const Game& game,Rect room);
     void galleryInventory(const Game& game,const Screen& ui,Rect room);
     void storagePanel(const Game& game,const Screen& ui,Rect room);
@@ -118,6 +124,8 @@ private:
     int boardTurn_=-1,boardRoute_=-1,shownRound_=-1;
     float boardTime_{},roundTime_{};
     std::array<int,guardCount+1> oldPawns_{},newPawns_{};
+    struct FeedPlayback {Tick start=-1;unsigned serial{};float shownAt{};};
+    std::array<FeedPlayback,actorCount+1> feeds_;
     void peoplePanel(const Game& game,const Screen& ui,Rect b);
     void tutorial(const Screen& ui,Rect screen);
     void workForm(const Game& game,const Screen& ui,Rect b);

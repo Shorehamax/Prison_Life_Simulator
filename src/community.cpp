@@ -66,10 +66,12 @@ std::string Game::personName(int actor) const {
     return out;
 }
 bool Game::hasCompany() const {
+    if(!inCorner() && (atlas_.outside || atlas_.room>=0)) return !mapPeopleNearby().empty();
     return community_ && phase_==Phase::Playing && (inCorner() || prison_.place==PublicPlace::Common ||
         prison_.place==PublicPlace::Dining || prison_.place==PublicPlace::Gym || shopping() || (atWork() && !shift_.waitingForDoctor));
 }
 std::vector<int> Game::scenePeople() const {
+    if(!inCorner() && (atlas_.outside || atlas_.room>=0)) return mapPeopleNearby();
     if(!hasCompany()) return {};
     if(inCorner()) return {communityState_.cornerGuest};
     if(operations_ && atWork()) return crewOnSite();
@@ -79,9 +81,13 @@ std::vector<int> Game::scenePeople() const {
         (place==PublicPlace::Common || place==PublicPlace::Gym) ? facilityJobs+1 : jobIndex(shift_.job);
     const int key=int(calendarDay()*11)+site*7+prison_.placeVisit*3;
     const int residentLimit=place==PublicPlace::Dining || place==PublicPlace::Common ? 6 : shopping() ? 2 : 4;
+    const auto venue=shopping() ? PublicPlace::Shop : place;
+    const int slot=venue==PublicPlace::Dining ? std::max(0,prison_.mealService) : 0;
+    const int assigned=atlas_.enabled ? mapAssignmentRoom(venue,calendarDay(),eliSlot,slot) : -1;
     for(int i=0;i<inmateCount && int(actors.size())<residentLimit;++i) {
         const int id=(key+i*5)%inmateCount;
         if(!communityState_.contacts[id].onRoster || !prison_.people[id].alive() || prison_.people[id].penalty) continue;
+        if(assigned>=0 && mapAssignmentRoom(venue,calendarDay(),id,slot)!=assigned) continue;
         if(operations_) {
             const auto state=actorMovement(id).activity;
             if(place==PublicPlace::Dining && state!=ActorRoutine::Waiting && state!=ActorRoutine::ToTable && state!=ActorRoutine::AtTable) continue;
@@ -119,6 +125,7 @@ void Game::setContactRegard(int actor,int amount) {
     value=std::clamp(value+amount,-100,100);
 }
 void Game::contactSpeech(int actor,std::string_view subject,std::string followup) {
+    if(atlas_.outside || atlas_.room>=0) {mapFeed(FeedAction::Speak,actor);mapFeed(FeedAction::Speak,-1,actor);}
     const auto choose=[&](std::string_view topic)->const std::string& {
         const auto& lines=writing_->communityWords.at(std::string(topic));
         const unsigned used=sceneVoiceUses_[std::string(topic)+"-contact"]++;
@@ -412,6 +419,7 @@ void Game::resolveConfrontation(int actor,bool initiated,int roundImpact) {
                 communityState_.lastDeparture=actor;communityState_.lastDepartureKind=0;
             }
         }
+        if(fatal) mapFeed(FeedAction::Dead,actor);
         setContactRegard(actor,-41);
         for(const int observer:scenePeople()) if(observer!=actor) {
             const bool rivals=(observer*7+actor*11+communityState_.contacts[observer].generation)%9==0;
@@ -453,7 +461,9 @@ std::string Game::communityBarrier(C action,int actor,int argument) const {
     if(!contactPresent(actor)) return "That person has left.";
     if(prison_.plate>=0 && action!=C::Decline) return "Finish the plate first.";
     const auto& cs=communityState_;
-    if(tick_<cs.lastExchange && action!=C::Accept && action!=C::Decline && action!=C::DeclineQuestion)
+    const bool freshInvitation=atlas_.enabled && action==C::Invite &&
+        (atlas_.lastInvited!=actor || tick_>=atlas_.invitedAt+120);
+    if(tick_<cs.lastExchange && !freshInvitation && action!=C::Accept && action!=C::Decline && action!=C::DeclineQuestion)
         return "Give them a moment to respond.";
     if(argument<0 || argument>=commandBase) return "The offer is out of range.";
     switch(action) {
@@ -488,6 +498,7 @@ void Game::interact(C action,int actor,int argument) {
     if(!communityBarrier(action,actor,argument).empty()) return;
     if(action==C::Leave || action==C::SellCell || action==C::SellFitting) actor=0;
     input_.push_back({tick_,Action::Count,20,(int(action)*commandBase+argument)*actorBase+actor});
+    if(action!=C::Leave && action!=C::SellCell && action!=C::SellFitting) mapContact(actor);
     auto& cs=communityState_;
     cs.lastExchange=tick_+22;
     switch(action) {
@@ -495,7 +506,9 @@ void Game::interact(C action,int actor,int argument) {
         case C::AskInfo: askForInformation(actor,argument/16,argument%16);break;
         case C::AskInfoForItem: askForInformation(actor,argument/16,0,argument%16);break;
         case C::Buy: case C::Offer: exchangePerson(actor,Goods(argument/16),argument%16,action==C::Offer);break;
-        case C::Invite: requestCorner(actor,argument);break;
+        case C::Invite:
+            if(atlas_.enabled) {atlas_.lastInvited=actor;atlas_.invitedAt=tick_;}
+            requestCorner(actor,argument);break;
         case C::Accept: enterCorner(actor,cs.invitation.reason,cs.invitation.motive);break;
         case C::Decline: cs.invitation={};contactSpeech(actor,"decline");break;
         case C::Leave: leaveCorner();break;

@@ -68,6 +68,7 @@ int Game::renovationDistrict(Tick day) const {
     return int((unsigned(day/5)+seed_)%3);
 }
 void Game::renovateDistrict(int k,bool helped) {
+    if(atlas_.enabled) {mapConstruction(helped);return;}
     auto& d=field_.clock;auto& m=field_.maps[k];
     if(d.renovatedDay!=calendarDay()) {
         d.renovatedDay=int(calendarDay());++d.edition[k];auto& changes=d.changes[k];changes.clear();

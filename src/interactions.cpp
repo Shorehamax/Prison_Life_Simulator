@@ -86,7 +86,7 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
     };
     const auto kind=H(pin.kind);
     const auto place=g.publicPlace();
-    const bool cell=place==PublicPlace::Cell && !g.shopping() && g.shift().job==A::Count;
+    const bool cell=place==PublicPlace::Cell && g.prisonMap().room<0 && !g.shopping() && g.shift().job==A::Count;
     switch(kind) {
         case H::Locker:
             if(pin.item==2) {
@@ -112,6 +112,11 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
         case H::Loot:
             if(g.mayTake(pin.item)) add("Risk taking it",Command::TheftStart,pin.item,"Prison property");
             break;
+        case H::MapStock:
+            add("Take some stock",Command::PrisonMap,mapCode(MapMove::Collect,65535),"The missing goods may be noticed");
+            if(g.prisonMap().room>=0 && g.prisonMap().rooms[g.prisonMap().room].kind==MapRoom::Utility && g.prisonMap().operation==0)
+                add("Work on the underground route",Command::PrisonMap,mapCode(MapMove::Diversion,1),"Requires a heavy tool");
+            break;
         case H::TeamStore:
             add("Open team locker",Command::TeamLocker);
             break;
@@ -124,6 +129,12 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
                 break;
             }
             if(place!=PublicPlace::Infirmary) home("Ask for an emergency doctor",HomeAction::FieldCall);
+            if(g.prisonMap().enabled) {
+                auto reason=g.mapEntryBarrier();
+                const bool ready=reason.empty();
+                add("Sneak into the corridors",ready ? Command::PrisonMap : Command::None,mapCode(MapMove::Sneak),
+                    ready ? "Unescorted / Against the rules" : std::move(reason));
+            }
             if(!g.atWork() && !g.confined()) for(const auto& [destination,name]:destinations) {
                 if(destination==(g.shopping() ? PublicPlace::Shop : place)) continue;
                 if(destination==PublicPlace::Cell || g.facilityOpen(destination))
@@ -147,7 +158,9 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
             if(g.storageEnabled()) add("Inventory",Command::Inventory,int(StorageSite::Cell));
             else if(g.fieldPackingAvailable(eliSlot)) add("Expedition inventory",Command::GalleryInventory,eliSlot);
             if(g.field().enabled) {
-                if(g.surveyBarrier().empty()) {
+                if(g.prisonMap().enabled && g.mapEntryBarrier().empty())
+                    add("Explore the prison",Command::PrisonMap,mapCode(MapMove::Sneak));
+                else if(!g.prisonMap().enabled && g.surveyBarrier().empty()) {
                     add("Explore the grounds",Command::FieldDo,fieldCode(FieldAction::Survey));
                     if(g.field().clock.enabled) for(int k=1;k<3;++k) add(k==1 ? "Explore the shop galleries" : "Explore the vault galleries",Command::FieldDo,fieldCode(FieldAction::Survey,eliSlot,k));
                 }

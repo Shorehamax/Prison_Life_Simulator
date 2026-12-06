@@ -35,11 +35,11 @@ constexpr std::array families{WorkFamily::Finishing,WorkFamily::Supply,WorkFamil
     WorkFamily::Food,WorkFamily::Finishing,WorkFamily::Supply,WorkFamily::Supply,WorkFamily::Technical,
     WorkFamily::Grounds,WorkFamily::Finishing,WorkFamily::Technical,WorkFamily::Supply,WorkFamily::Technical,
     WorkFamily::Finishing,WorkFamily::Technical,WorkFamily::Grounds,
-    WorkFamily::Technical,WorkFamily::Grounds,WorkFamily::Food,WorkFamily::Supply,WorkFamily::Technical,WorkFamily::Finishing};
-constexpr std::array targetSkill{0,0,100,150,100,305,0,175,325,130,630,720,760,890,960,1070,0,290,125,210,850,1050,1160};
-constexpr std::array extraWork{A::Repair,A::Stockroom,A::Canteen,A::Stockroom,A::Electronics,A::Archive};
-constexpr std::array extraTitles{"Install cell fittings","Clean the shop floor","Sanitise the canteen","Audit shop inventory","Calibrate workshop equipment","Reconcile accounts"};
-constexpr std::array extraRates{11,7,8,21,27,32};
+    WorkFamily::Technical,WorkFamily::Grounds,WorkFamily::Food,WorkFamily::Supply,WorkFamily::Technical,WorkFamily::Finishing,WorkFamily::Technical};
+constexpr std::array targetSkill{0,0,100,150,100,305,0,175,325,130,630,720,760,890,960,1070,0,290,125,210,850,1050,1160,1010};
+constexpr std::array extraWork{A::Repair,A::Stockroom,A::Canteen,A::Stockroom,A::Electronics,A::Archive,A::Repair};
+constexpr std::array extraTitles{"Install cell fittings","Clean the shop floor","Sanitise the canteen","Audit shop inventory","Calibrate workshop equipment","Reconcile accounts","Build an annex"};
+constexpr std::array extraRates{11,7,8,21,27,32,39};
 constexpr std::array openings{0,0,0,3,5,7};
 bool overlap(WorkSlot a,WorkSlot b) {return a.start>=0 && b.start>=0 && a.start<b.end && b.start<a.end;}
 int tally(const std::array<int,int(Waste::Count)>& pieces) {return std::accumulate(pieces.begin(),pieces.end(),0);}
@@ -121,6 +121,10 @@ NoticeDay Game::arrangeServices(Tick day,NoticeDay plan,bool live) const {
         if(day>=openings[3] && plan.shop && roll%3!=0 && prison_.wallet>80) schedule(inventoryAuditJob,plan.shop.open+24);
         if(day>=openings[4] && (roll>>12)%3==0 && prison_.wallet>110) schedule(equipmentCalibrationJob,860);
         if(day>=openings[5] && (roll>>21)%4==0 && prison_.wallet>150) schedule(ledgerReconciliationJob,1115);
+        if(atlas_.enabled && day>=8 && (day+seed_)%4==0 && prison_.wallet>135) {
+            schedule(constructionJob,620+int(roll%4)*12);
+            plan.work[constructionJob].end+=46;
+        }
         for(int j=10;j<facilityJobs;++j) if(day<2+(j-10)/2) plan.work[j]={};
     }
     return plan;
@@ -133,7 +137,8 @@ std::string_view Game::assignmentReason(int job,const NoticeDay& plan) const {
             "Wash the serving area and check the equipment after the last meal.",
             "Recount stock, compare inventory slips, and mark discrepancies before sign-off.",
             "Run reference checks and correct settings before releasing the equipment.",
-            "Match receipts to the accounts and identify any unpaid or duplicate entries."
+            "Match receipts to the accounts and identify any unpaid or duplicate entries.",
+            "Build an additional room. Read survey marks, check components against the drawing, and report work that fails inspection."
         };
         return duties.at(job-originalServiceJobs);
     }
@@ -453,7 +458,7 @@ void Game::coverShift(int job,int minute) {
     if(!crew.started) {
         crew.started=true;
         if(crew.eli && refinedServices()) {
-            const bool unavailable=confined() || shift_.job!=A::Count || theft_.item>=0 || escapeRoute_>=0 ||
+            const bool unavailable=atlas_.outside || atlas_.room>=0 || confined() || shift_.job!=A::Count || theft_.item>=0 || escapeRoute_>=0 ||
                 visit_.stage!=Stage::Idle || need(N::Stamina)<1500 || service_.workCall.job>=0;
             if(unavailable) log(Kind::ShiftMissed,{jobAt(job),0});
             else {
@@ -480,7 +485,7 @@ void Game::coverShift(int job,int minute) {
     }
     if(minute<work.end-5) return;
     crew.completed=true;
-    if(job==8 && service_.today.plan.renovation>=0) renovateDistrict(service_.today.plan.renovation,crew.eliWorked);
+    if(!atlas_.enabled && job==8 && service_.today.plan.renovation>=0) renovateDistrict(service_.today.plan.renovation,crew.eliWorked);
     int finished=0;
     for(int id=0;id<inmateCount;++id) if(crew.residents[id] && prison_.people[id].alive() && !prison_.people[id].penalty) {
         auto& p=prison_.people[id];
@@ -519,6 +524,12 @@ void Game::coverShift(int job,int minute) {
         log(Kind::WorkCovered,{jobAt(job),0},cost);
     }
     if(job==installationJob) finishInstallations();
+    if(atlas_.enabled && job==8 && service_.today.plan.renovation>=0) mapConstruction(crew.eliWorked);
+    if(job==constructionJob) mapConstruction(crew.eliWorked,true);
+    if(atlas_.enabled && (job==shopJob || job==kitchenJob)) {
+        const int room=mapWorkRoom(job,calendarDay());
+        if(room>=0) atlas_.rooms[room].stock=std::min(5,atlas_.rooms[room].stock+2);
+    }
     if(refinedServices() && job==jobIndex(A::Canteen)) {
         for(int id=0;id<foodCount;++id) prison_.foodStock[id]=std::min(250,prison_.foodStock[id]+(id<26 ? 10 : 5));
         service_.prepMeals+=3+finished;
@@ -560,6 +571,7 @@ void Game::settleServiceWork(Action job,bool completed) {
         service_.today.crews[i].eliWorked=true;
         if(i==installationJob) finishInstallations();
         if(i==8 && service_.today.plan.renovation>=0) renovateDistrict(service_.today.plan.renovation,true);
+        if(i==constructionJob) mapConstruction(true,true);
         if(i==kitchenJob) {
             const int dish=13+int(serviceRandom(7));
             prison_.pantry[dish]=std::min(99,prison_.pantry[dish]+1);
@@ -668,6 +680,7 @@ std::string Game::homeBarrier(HomeAction action,int value,bool planning) const {
         return "This interaction is unavailable.";
     if(action==HomeAction::Clinic) return clinicBarrier(ClinicCare(value));
     if(action==HomeAction::Transfer) {
+        if(atlas_.room>=0) return "Go back through the unescorted corridor.";
         if(value<int(PublicPlace::Cell) || value>int(PublicPlace::Gym) || value==int(PublicPlace::Corner))
             return "That destination is unavailable.";
         const auto destination=PublicPlace(value);

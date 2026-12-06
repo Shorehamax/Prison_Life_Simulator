@@ -111,9 +111,11 @@ struct Session {
     void clearGalleryKeys() {
         galleryHeld.fill(false);
         game.encounter(encounterCode(EncounterAction::Steer,0));
+        if(game.prisonMap().outside) game.mapAction(mapCode(MapMove::Steer));
     }
     bool galleryKey(int key,int mode) {
-        if(!game.field().clock.motion.enabled || !game.encounters().maze) return false;
+        const bool atlas=game.prisonMap().outside;
+        if(!atlas && (!game.field().clock.motion.enabled || !game.encounters().maze)) return false;
         static constexpr std::array keys{GLFW_KEY_W,GLFW_KEY_D,GLFW_KEY_S,GLFW_KEY_A,
             GLFW_KEY_UP,GLFW_KEY_RIGHT,GLFW_KEY_DOWN,GLFW_KEY_LEFT,GLFW_KEY_LEFT_SHIFT,GLFW_KEY_RIGHT_SHIFT};
         const auto it=std::find(keys.begin(),keys.end(),key);
@@ -127,7 +129,8 @@ struct Session {
             for(int i=0;i<4;++i) if(galleryHeld[i] || galleryHeld[i+4]) held|=1<<i;
             if(galleryHeld[8] || galleryHeld[9]) held|=gallerySprint;
             stopGalleryAfterLoad=false;
-            game.encounter(encounterCode(EncounterAction::Steer,held));
+            if(atlas) game.mapAction(mapCode(MapMove::Steer,held));
+            else game.encounter(encounterCode(EncounterAction::Steer,held));
         }
         return true;
     }
@@ -136,7 +139,7 @@ struct Session {
     Tick autoSavedAt{};
     int admissionLevel{}, attemptedLevel{};
     Tick postedWeek{}, readPlan{}, lastMenuTurn=-1, shownRegistration=-1;
-    bool useRefinedServices=true, useRegistrationRounds=true, useStorage=true;
+    bool useRefinedServices=true, useRegistrationRounds=true, useStorage=true, usePrisonMap=true;
     void retainUnlocks() {
         if(!game.progressive() || game.progressLevel()<=admissionLevel || game.progressLevel()==attemptedLevel) return;
         attemptedLevel=game.progressLevel();
@@ -203,6 +206,7 @@ struct Session {
         if(useRefinedServices && !screen.legacyControls) game.enableRefinedServices();
         if(useRegistrationRounds && !screen.legacyControls) game.enableRegistrationRounds();
         if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));game.fieldAction(fieldCode(FieldAction::FreeMotion));if(useStorage) game.storageAction(storageCommand(StorageAction::Enable));}
+        if(usePrisonMap && !screen.legacyControls) game.mapAction(mapCode(MapMove::EnableRevised));
         galleryHeld.fill(false);stopGalleryAfterLoad=true;nextGalleryStepSound=0;screen.galleryCrewOffset=0;
         lastMenuTurn=-1;shownRegistration=-1;screen.formDay=-1;
         screen.dayChoice=game.days();screen.daysText=std::to_string(screen.dayChoice);screen.packed=game.property();
@@ -247,9 +251,23 @@ struct Session {
         if(const auto reason=game.communityBarrier(action,actor,argument);!reason.empty()) {notice(reason);return;}
         game.interact(action,actor,argument);
         if(game.input().size()==pre) return;
-        if(action==CommunityAction::Leave) {screen.panel=Panel::None;screen.inmate=-1;}
+        if(action==CommunityAction::Leave ||
+           (!screen.legacyControls && game.inCorner() && (action==CommunityAction::Invite || action==CommunityAction::Accept))) {
+            screen.panel=Panel::None;screen.inmate=-1;remainder=0;
+        }
         else if(game.inCorner()) screen.inmate=game.cornerGuest();
         notice({});
+    }
+    void useMap(int code) {
+        const bool outside=game.prisonMap().outside;
+        const int floor=game.prisonMap().floor;
+        const auto move=MapMove(code/65536);
+        const auto reply=game.mapAction(code);
+        if(outside!=game.prisonMap().outside || floor!=game.prisonMap().floor) {
+            galleryHeld.fill(false);screen.panel=Panel::None;screen.mapFloor=-1;remainder=0;
+        }
+        if(!reply.empty()) notice(game.prisonMap().outside && reply==game.prisonMap().line ? std::string{} : reply);
+        if(move==MapMove::SellNote && game.encounters().duel>=0) screen.panel=Panel::None;
     }
     void submitConsole() {
         const std::string command=std::move(screen.consoleInput);
@@ -454,6 +472,7 @@ struct Session {
             c.command!=Command::RemoveQueuedActivity && c.command!=Command::Stop)
             interface.dismissWorldMenu();
         if(screen.panel==Panel::People && (c.command==Command::ClosePanel || c.command==Command::PeopleTab || c.command==Command::SessionMenu)) {
+            screen.dealCatalog=-1;
             if(screen.incomingBid) {
                 game.socialAction(Game::socialCode(screen.inmate,Game::SocialMove::PassOffer));
                 screen.incomingBid=false;screen.dealCounter.reset();screen.dealDraft={};
@@ -492,6 +511,7 @@ struct Session {
                     if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));game.fieldAction(fieldCode(FieldAction::FreeMotion));if(useStorage) game.storageAction(storageCommand(StorageAction::Enable));}
                     if(useRefinedServices && !screen.legacyControls) game.enableRefinedServices();
                     if(useRegistrationRounds && !screen.legacyControls) game.enableRegistrationRounds();
+                    if(usePrisonMap && !screen.legacyControls) game.mapAction(mapCode(MapMove::EnableRevised));
                     screen.paused=false;
                     screen.panel=Panel::None; screen.notice.clear(); remainder=0;
                 }
@@ -661,7 +681,7 @@ struct Session {
                 screen.packPage=std::max(0,c.argument);break;
             case Command::GalleryHelp:
                 clearGalleryKeys();
-                if(game.encounters().maze) open(Panel::GalleryHelp);
+                if(game.encounters().maze || game.prisonMap().outside) open(Panel::GalleryHelp);
                 break;
             case Command::ShopCounter:
                 if(game.shopping()) {screen.shopPage=0;open(Panel::ShopCounter);}
@@ -677,6 +697,10 @@ struct Session {
                 }
                 break;
             case Command::PlanTab: screen.planTab=c.argument;break;
+            case Command::PrisonMap: useMap(c.argument);break;
+            case Command::MapFloor: screen.mapFloor=c.argument;break;
+            case Command::ProfileActor: screen.profileActor=c.argument;break;
+            case Command::ProfilePage: screen.profilePage=c.argument;break;
             case Command::PlanKit: screen.planKit=c.argument;break;
             case Command::PlanPerson: screen.planPerson=c.argument;break;
             case Command::PlanOrder:
@@ -693,6 +717,7 @@ struct Session {
             case Command::FieldRecipient: screen.fieldRecipient=std::max(0,c.argument);break;
             case Command::FieldDo: {
                 auto action=FieldAction(c.argument/4096);
+                if(game.prisonMap().enabled && action==FieldAction::Survey) {useMap(mapCode(MapMove::Sneak));break;}
                 if(action==FieldAction::Survey) screen.galleryCrewOffset=0;
                 game.fieldAction(c.argument);screen.fieldReply=game.field().said;
                 if(screen.panel==Panel::GalleryPack || screen.panel==Panel::Storage) {
@@ -706,6 +731,7 @@ struct Session {
                 break;
             }
             case Command::PlanLaunch:
+                if(game.prisonMap().enabled) {useMap(mapCode(MapMove::Launch,game.plan().kind));break;}
                 if(game.escapeBarrier().empty() && game.planBarrier().empty()) {
                     screen.galleryCrewOffset=0;
                     game.attemptEscape(game.plan().method);
@@ -713,8 +739,12 @@ struct Session {
                     if(game.encounters().maze) {screen.panel=Panel::None;screen.paused=false;}
                 }
                 break;
-            case Command::DealOffer: screen.dealOffer=c.argument;break;
-            case Command::DealWant: screen.dealWant=c.argument;break;
+            case Command::DealCatalog:
+                if(c.argument<0) screen.dealCatalog=-1;
+                else {screen.dealCatalog=c.argument%2;screen.dealCatalogPage=c.argument/2;}
+                break;
+            case Command::DealOffer: screen.dealOffer=c.argument;screen.dealCatalog=-1;break;
+            case Command::DealWant: screen.dealWant=c.argument;screen.dealCatalog=-1;break;
             case Command::DealCash: {
                 if(screen.dealCounter) break;
                 const bool mine=c.argument<4;
@@ -734,7 +764,7 @@ struct Session {
             }
             case Command::DealPage: screen.dealPages[c.argument%2]=c.argument/2;break;
             case Command::SocialChoice:
-                game.socialAction(c.argument);screen.peopleTab=7;screen.focus=-1;
+                game.socialAction(c.argument);screen.peopleTab=7;screen.focus=-1;notice({});
                 if(game.encounters().duel>=0) {screen.panel=Panel::None;sound(Sound::Swish);}
                 else if(game.socialLife().stage==Game::ChatStage::Closed) screen.peopleTab=4;
                 break;
@@ -789,6 +819,7 @@ struct Session {
                 if(screen.paused || screen.noticePause) {notice("Resume to speak with this person.");break;}
                 const auto people=game.scenePeople();
                 if(std::ranges::find(people,c.argument)!=people.end()) {
+                    game.mapAction(mapCode(MapMove::RecordPerson,c.argument));clearGalleryKeys();
                     screen.inmate=c.argument;screen.peopleTab=4;open(Panel::People);
                 }
                 break;
@@ -1018,7 +1049,8 @@ struct Session {
             case Command::ChooseGood: screen.good=std::clamp(c.argument,0,int(Goods::Count)-1);break;
             case Command::OfferPrice: screen.offerPrice=std::clamp(screen.offerPrice+c.argument,0,15);break;
             case Command::Contact:
-                if(!screen.paused && !screen.noticePause) contact(CommunityAction(c.argument/8),c.argument%8);
+                if((!screen.paused || screen.panel==Panel::People) && !screen.noticePause)
+                    contact(CommunityAction(c.argument/8),c.argument%8);
                 break;
             case Command::EditEstimate: screen.editEstimate=true;screen.estimateText.clear();break;
             case Command::GoodsPage: screen.goodsPage=std::max(0,screen.goodsPage+c.argument);break;
@@ -1044,7 +1076,7 @@ struct Session {
     }
     bool showRegistrationIfDue() {
         const auto& round=game.registrationRound();
-        if(screen.legacyControls || round.stage!=RegistrationStage::Waiting) return false;
+        if(screen.legacyControls || game.prisonMap().outside || game.prisonMap().room>=0 || round.stage!=RegistrationStage::Waiting) return false;
         if(shownRegistration!=round.stageSince || screen.panel==Panel::None) {
             shownRegistration=round.stageSince;
             showWorkForm();
@@ -1085,6 +1117,8 @@ struct Session {
             game.fieldAction(fieldCode(FieldAction::FreeMotion));
         if(useStorage && !screen.legacyControls && game.field().clock.motion.enabled && !game.storageEnabled() && !game.plan().live)
             game.storageAction(storageCommand(StorageAction::Enable));
+        if(usePrisonMap && !screen.legacyControls && !game.prisonMap().scheduledClinic && !game.encounters().maze && !game.plan().live)
+            game.mapAction(mapCode(MapMove::EnableRevised));
         if(stopGalleryAfterLoad) {clearGalleryKeys();stopGalleryAfterLoad=false;}
         const auto stage=game.shift().stage;
         const bool walking=stage==ShiftStage::Departing || stage==ShiftStage::Returning;
@@ -1104,7 +1138,7 @@ struct Session {
         const bool escorted=walking && game.shiftEscort()>=0;
         const auto registrationStage=game.registrationRound().stage;
         const bool officerWalking=registrationStage==RegistrationStage::Approaching || registrationStage==RegistrationStage::Leaving;
-        const int speed=game.encounters().maze || game.theft().item>=0 || game.workCall().job>=0 || game.needsDiningTable() ? 1 :
+        const int speed=game.prisonMap().outside || game.encounters().maze || game.theft().item>=0 || game.workCall().job>=0 || game.needsDiningTable() ? 1 :
             directCare || movingWorkProp || sceneTransition || diningWalk || game.socialLife().caller>=0 || escorted || officerWalking ? std::min(screen.speed,2) :
             walking || routineMotion ? std::min(screen.speed,4) : screen.speed;
         remainder+=elapsed*speed*stepsPerSecond;
@@ -1113,12 +1147,21 @@ struct Session {
         if(noticeAt>game.tick()) steps=std::min(steps,noticeAt-game.tick());
         const auto registrationAt=game.registrationBoundary();
         if(registrationAt>game.tick()) steps=std::min(steps,registrationAt-game.tick());
+        const bool wasOutside=game.prisonMap().outside;
+        const int previousFloor=game.prisonMap().floor;
         if(game.refinedServices() && game.mealQueued()) {
             const auto target=game.tick()+steps;
             // Stop on the step that reaches the counter, even when the clock is accelerated.
             while(game.tick()<target && game.mealQueued() && game.phase()==Phase::Playing) game.step();
             if(!diningMenuDue()) game.advance(target-game.tick());
         } else game.advance(steps);
+        if(wasOutside!=game.prisonMap().outside || previousFloor!=game.prisonMap().floor) {
+            galleryHeld.fill(false);
+        }
+        if(const auto& map=game.prisonMap();map.outside && steps>0 && game.tick()>=nextGalleryStepSound &&
+           (map.position.x!=map.previous.x || map.position.y!=map.previous.y)) {
+            sound(Sound::Step);nextGalleryStepSound=game.tick()+((map.keys&gallerySprint) && map.breath>1100 ? 8 : 12);
+        }
         if(game.encounters().maze && game.field().clock.motion.enabled) {
             const auto& body=game.field().clock.motion.eli;
             if(game.encounters().duel>=0) galleryHeld.fill(false);
@@ -1133,7 +1176,7 @@ struct Session {
         if(!game.encounters().maze && game.encounters().duel<0 && (!game.field().payout || screen.haulDeferred) && showRegistrationIfDue()) {
             remainder=0;story+=static_cast<float>(elapsed);autosave();return;
         }
-        if(!game.encounters().maze && game.communal() && game.planPosted()>readPlan) {
+        if(!game.prisonMap().outside && !game.encounters().maze && game.communal() && game.planPosted()>readPlan) {
             readPlan=game.planPosted();screen.reviewDay=readPlan;screen.panel=Panel::Daily;
             screen.noticePause=true;screen.bookingPage=0;screen.paperJob=-1;screen.scroll=0;screen.focus=-1;
         } else if(diningMenuDue()) showDiningMenu(false);
@@ -1151,9 +1194,10 @@ struct Session {
         screen.galleryAlpha=static_cast<float>(std::clamp(remainder,0.0,1.0));
         interface.compose(frame,game,screen,renderer.width(),renderer.height(),cursorX,cursorY,endTime,
             std::any_of(screen.saveSlots.begin(),screen.saveSlots.end(),[](const auto& slot){return !slot.empty();}));
-        if(screen.panel==Panel::Tutorial) {
+        if(screen.panel==Panel::Tutorial || game.prisonMap().outside) {
             frame.world.clear();
             frame.interactions.clear();
+            frame.nonShadowVertices=0;frame.transition=0;
             return renderer.draw(frame,capture);
         }
         camera.wideInterface=game.operations() && !screen.legacyControls;
@@ -1263,6 +1307,12 @@ void key(GLFWwindow* w,int key,int,int mode,int mods) {
         if(encounter.maze && encounter.duel<0 && key==GLFW_KEY_M) {s.handle({{},Command::FieldZoom});return;}
         if(key!=GLFW_KEY_TAB && key!=GLFW_KEY_ENTER && key!=GLFW_KEY_KP_ENTER && key!=GLFW_KEY_F12 && key!=GLFW_KEY_GRAVE_ACCENT) return;
     }
+    if(s.screen.panel==Panel::None && s.game.prisonMap().outside && encounter.duel<0 && mode==GLFW_PRESS) {
+        if(key==GLFW_KEY_E && s.game.mapRoomAtDoor()>=0)
+            {s.handle({{},Command::PrisonMap,mapCode(MapMove::Enter,s.game.mapRoomAtDoor())});return;}
+        if(key==GLFW_KEY_H || key==GLFW_KEY_F1) {s.handle({{},Command::GalleryHelp});return;}
+        if(key==GLFW_KEY_G) {s.handle({{},Command::PrisonMap,mapCode(MapMove::Whistle)});return;}
+    }
     if(key==GLFW_KEY_GRAVE_ACCENT && mode==GLFW_PRESS) {s.handle({{},Command::Console});return;}
     if(s.screen.panel==Panel::Console) {
         if(key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) s.handle({{},Command::ConsoleRun});
@@ -1370,6 +1420,7 @@ void scroll(GLFWwindow* w,double,double y) {
 void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesystem::path& capture,Audio* audio,bool registrationOnly) {
     // Hover checks drive framebuffer coordinates directly. Native pointer events can arrive after a resize.
     if(window) glfwSetCursorPosCallback(window,nullptr);
+    s.usePrisonMap=false;
     auto require=[](bool condition,const char* message) { if(!condition) throw std::runtime_error(message); };
     std::set<std::pair<int,int>> pointerChecks;
     auto clickable=[&](const Control& c) {
@@ -1443,6 +1494,67 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     };
     const auto originalSeed=s.fixedSeed;
     if(!registrationOnly) {
+        s.usePrisonMap=true;s.fixedSeed=15u;s.admissionLevel=0;s.newGame(8);draw();control(Command::Begin);
+        s.game.advance((s.game.dailyPlan(0).meals[0].open-480)*s.game.minuteSteps());
+        hover(Hotspot::Door);control(Command::PrisonMap,mapCode(MapMove::Sneak));draw();
+        require(s.game.prisonMap().outside && s.game.mapRoomAtDoor()==0,"The door dot did not start the shared map at Eli's door.");
+        require(s.game.prisonMap().revised,"New intake did not generate the expanded prison.");
+        sceneShot("prison-corridors");control(Command::PrisonMap,mapCode(MapMove::Enter,0));draw();
+        require(s.game.prisonMap().eliFeed.action==FeedAction::OpenDoor && s.game.prisonMap().outside,"The TV missed the animated door entry.");
+        s.game.advance(8);sceneShot("prison-door-feed");s.game.advance(16);draw();
+        require(!s.game.prisonMap().outside && s.game.publicPlace()==PublicPlace::Cell,"Entering the cell did not return to its 3D scene.");
+        hover(Hotspot::Locker);control(Command::Locker,0);draw();
+        control(Command::PlanBoard);draw();control(Command::PlanTab,4);sceneShot("prison-notebook");
+        require(s.screen.planTab==4 && s.screen.panel==Panel::PlanBoard,"The explored map was missing from the locker board.");
+        control(Command::ClosePanel);draw();
+        require(!s.game.facilityOpen(PublicPlace::Infirmary),"The clinic opened before its scheduled hours.");
+        const auto consultation=s.game.infirmaryHours(0);
+        s.game.advance((consultation.open-480)*s.game.minuteSteps()-s.game.tick());draw();
+        hover(Hotspot::Door);control(Command::HomeAction,int(HomeAction::Transfer)*65536+int(PublicPlace::Infirmary));
+        s.game.advance(214);draw();
+        require(s.game.publicPlace()==PublicPlace::Infirmary,"The scheduled infirmary visit did not open.");
+        hover(Hotspot::Clinic);sceneShot("scheduled-infirmary");
+        s.game.advance((consultation.close-480)*s.game.minuteSteps()-s.game.tick());
+        require(s.game.publicPlace()==PublicPlace::Cell,"Closing time did not return Eli from the infirmary.");
+        const auto common=s.game.dailyPlan(0).common.open;
+        s.game.advance((common-480)*s.game.minuteSteps()-s.game.tick());
+        s.game.homeAction(HomeAction::Transfer,int(PublicPlace::Common));s.game.advance(215);draw();
+        const auto people=s.game.scenePeople();
+        require(!people.empty(),"No one was available for the private-corner regression.");
+        const auto guest=people.front();
+        s.game.developer(DevAction::Trust,guest,100);
+        hover(Hotspot::Person,guest);control(Command::PersonMenu,guest);draw();
+        control(Command::PeopleTab,0);draw();
+        control(Command::PeopleTab,4);draw();
+        control(Command::PeopleTab,3);draw();
+        for(int i=0;i<6 && !s.game.inCorner();++i) {
+            control(Command::Contact,int(CommunityAction::Invite)*8+1);
+            if(!s.game.inCorner()) {s.game.advance(121);draw();}
+        }
+        require(s.game.inCorner() && s.screen.panel==Panel::None,"Accepting the invitation left the walk hidden behind the conversation.");
+        const auto invited=s.game.tick();s.clock(1.0);
+        require(s.game.tick()>invited,"Time did not resume for the walk to the private corner.");
+        s.game.advance(101);sceneShot("private-corner-fixed");
+        s.handle({{},Command::Contact,int(CommunityAction::Leave)*8});s.game.advance(101);draw();
+        for(int actor:s.game.scenePeople()) if(!Game::isWarden(actor)) {
+            s.game.developer(DevAction::Trust,actor,100);
+            s.game.encounter(encounterCode(EncounterAction::Invite,actor));
+        }
+        require(s.game.crewCount()>0,"The camera audit had no teammates to show.");
+        s.interface.dismissWorldMenu();s.movePointer(0,0);draw();
+        hover(Hotspot::Door);control(Command::PrisonMap,mapCode(MapMove::Sneak));sceneShot("prison-crew-cameras");
+        require(s.game.prisonMap().outside,"The crew camera audit did not reach the global map.");
+        const auto crew=s.game.teamRoster();
+        const int lost=*std::ranges::find_if(crew,[](int id){return id!=eliSlot;});
+        s.game.advance(5);s.game.developer(DevAction::Kill,lost,0);s.game.advance(5);
+        require(s.game.prisonMap().actors[lost].feed.action==FeedAction::Dead,"The crew camera missed a teammate's death.");
+        sceneShot("prison-crew-signal-loss");
+        control(Command::PrisonMap,mapCode(MapMove::Surrender));s.game.advance(10);sceneShot("prison-surrender-feed");
+        s.game.advance(22);sceneShot("prison-signal-loss");
+        require(!s.game.prisonMap().outside && s.game.prisonMap().eliFeed.action==FeedAction::Caught,
+            "Surrender did not end the map visit and cut Eli's TV signal.");
+        std::cout<<"Prison map smoke passed: exploration fog, the locker sketch, scheduled clinic hours, door entry, private invitation and TV signal loss.\n";
+        s.usePrisonMap=false;
         s.fixedSeed=12u;s.admissionLevel=0;s.newGame(8);draw();control(Command::Pack,10);control(Command::Begin);
         for(int i=0;i<12;++i)
             require(s.game.submitActivity({ActivityType::Routine,int(Action::Walk)},true).empty(),"Could not populate a long dot menu.");
@@ -1995,6 +2107,16 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
         sceneShot("illustrated-conversation");
         s.game.developer(DevAction::Credits,0,10);
         control(Command::PeopleTab,2);draw();
+        const auto ownStock=s.game.exchangeOptions(id,true);
+        if(ownStock.size()>1) {
+            control(Command::DealCatalog,0);sceneShot("trade-item-picker");
+            require(s.screen.dealCatalog==0,"The left trade inventory did not open.");
+            control(Command::DealCatalog,-1);draw();
+            require(s.screen.dealCatalog<0,"Cancel did not close the trade inventory.");
+            control(Command::DealCatalog,0);draw();control(Command::DealOffer,ownStock[1]);draw();
+            require(s.screen.dealOffer==ownStock[1] && s.screen.dealCatalog<0,
+                "Selecting an item did not return to the trade slips.");
+        }
         for(bool mine:{true,false}) {
             const auto items=s.game.exchangeOptions(id,mine);
             const auto chosen=std::ranges::find_if(items,[](int n){return n>=Game::exchangeClothes && n<Game::exchangeGear;});

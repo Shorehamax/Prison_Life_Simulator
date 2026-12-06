@@ -219,7 +219,7 @@ void Game::updateEnterprise() {
         marketStage_=marketStage_==MarketStage::Entering && shopOpen() ? MarketStage::Inside : MarketStage::Away;
         if(shopping()) {log(Kind::ShopEntered);if(communal_) prison_.theftUsed=false;}
     }
-    if(shopping() && !shopOpen()) {
+    if(shopping() && !shopOpen() && atlas_.room<0) {
         if(operations_) serviceSpeech("venue_close","Duty desk");
         marketStage_=MarketStage::Leaving;marketSince_=tick_;
     }

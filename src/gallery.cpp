@@ -97,7 +97,7 @@ bool Game::fieldPackingAvailable(int id) const {
     if(plan_.live) return id==eliSlot || plan_.members[id].cell>=0;
     if(id==eliSlot) return true;
     const auto crew=teamRoster();
-    return std::ranges::find(crew,id)!=crew.end() && briefable(id);
+    return std::ranges::find(crew,id)!=crew.end() && ((atlas_.outside && atlas_.deployed[id]) || briefable(id));
 }
 
 void Game::fieldSupplies(FieldAction action,int id,int item) {

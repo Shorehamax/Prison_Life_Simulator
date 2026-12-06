@@ -392,7 +392,7 @@ void Game::fieldAction(int code) {
         for(int actor:roster) {
             if(actor==eliSlot || prison_.people[actor].penalty || actorMovement(actor).activity==ActorRoutine::Working) continue;
             bool near=contactPresent(actor);
-            if(publicPlace()==PublicPlace::Cell && !confined() && !prison_.lockdown &&
+            if(!atlas_.outside && atlas_.room<0 && publicPlace()==PublicPlace::Cell && !confined() && !prison_.lockdown &&
                actorMovement(actor).activity==ActorRoutine::Away && prison_.people[actor].rest>3600)
                 near=true;
             if((publicPlace()==PublicPlace::Gym || publicPlace()==PublicPlace::Common) && actorMovement(actor).activity==ActorRoutine::Leisure) near=true;

@@ -214,6 +214,7 @@ void Game::mazeTurn(int direction) {
     }
 }
 void Game::startSocialDuel(int actor) {
+    if(atlas_.outside || atlas_.room>=0) {mapFeed(FeedAction::Fight,actor);mapFeed(FeedAction::Fight,-1,actor);}
     auto& e=encounters_;const auto& c=communityState_.contacts[actor];
     e.duel=actor;e.rivalHP=9+c.courage/12+(isWarden(actor) ? 4 : 0);e.round=0;e.damageDealt=0;e.charges=0;e.guardIndex=-1;
         e.line=personName(actor)+" squares up. You can still step away.";
@@ -228,9 +229,12 @@ void Game::fightRound(int move) {
         else setContactRegard(actor,-3);
         e.duel=-1;e.line="Both of you stepped back.";contactLabel_=personName(actor);contactLine_=e.line;return;
     }
+    if(atlas_.outside && isWarden(actor) && (move==0 || move==2 || (move>=4 && move<=8)))
+        mapRaiseAlarm("The officer called for armed support after being attacked.",true);
     ++e.round;
     if(e.maze && field_.clock.enabled) field_.clock.reported=true;
     int impact=2+std::min(4,e.strength/4);
+    if(atlas_.outside || atlas_.room>=0) {mapFeed(FeedAction::Fight,actor);mapFeed(FeedAction::Fight,-1,actor);}
     if(move==1) impact=1;
     if(move==2) impact+=3;
     if(move==9) impact+=e.charges ? 8 : 2;

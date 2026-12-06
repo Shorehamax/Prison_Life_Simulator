@@ -303,15 +303,16 @@ constexpr std::array<std::array<const char*,9>,12> workItems{{
     {{"a complete delivery","a cosmetic flaw","a missing component","an intact batch","an uneven finish","a broken component","a verified parcel","a nicked surface","an incomplete manifest"}}
 }};
 // Choices and observations are ordered by the answer they represent within each work order.
-constexpr std::array<std::array<const char*,3>,6> newBins{{
+constexpr std::array<std::array<const char*,3>,7> newBins{{
     {"Wall rails","Shelf brackets","Cabinet doors"},
     {"Dust the shelves","Mop the floor","Wipe the counter"},
     {"Wash tools","Sanitize surfaces","Clear drain"},
     {"Match","Short delivery","Surplus"},
     {"In tolerance","Adjust","Service"},
-    {"File","Request payment","Flag duplicate"}
+    {"File","Request payment","Flag duplicate"},
+    {"Accept this section","Send back the part","Stop for inspection"}
 }};
-constexpr std::array<std::array<const char*,9>,6> newObservations{{
+constexpr std::array<std::array<const char*,9>,7> newObservations{{
     {"The upright track is loose.","A shelf pitches forward.","A cabinet hinge catches.",
      "A wall track came away from its anchors.","A shelf support is missing.","A cabinet door sticks at the edge.",
      "A mounting rail flexes against the wall.","A shelf pin has slipped out.","A cabinet latch won't close."},
@@ -329,7 +330,10 @@ constexpr std::array<std::array<const char*,9>,6> newObservations{{
      "All the readings match the reference sheet.","The needle settles just below tolerance.","A connector has worked out of its housing."},
     {"The signed receipt matches the account total.","The invoice is due and has no receipt.","The same payment appears twice.",
      "The cash entry matches the original receipt.","The supplier statement still shows a balance.","Two rows carry an identical receipt number.",
-     "The correct amount was paid and signed for.","A dated invoice still has an empty paid box.","A receipt is filed under two purchase orders."}
+     "The correct amount was paid and signed for.","A dated invoice still has an empty paid box.","A receipt is filed under two purchase orders."},
+    {"All survey marks and the inspection card match the drawing.","The label on the delivered panel belongs to another room.","A support has shifted since its last inspection.",
+     "A supervisor signed this section off against the updated plan.","The delivered door frame has the wrong inventory number.","Part of the marked worksite is no longer stable.",
+     "The signed checks and the finished section match.","A replacement bracket arrived marked for the wrong bay.","The gauge shows movement in an already signed-off section."}
 }};
 constexpr std::array<std::array<const char*,3>,12> workBins{{
     {{"Soup bowl","Cereal bowl","Fruit dish"}},{{"Sleeve patch","Knee patch","Button kit"}},

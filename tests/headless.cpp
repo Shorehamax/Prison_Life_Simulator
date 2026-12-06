@@ -12,6 +12,31 @@
 
 namespace wd {
 struct Verification {
+    static void mapAt(Game& g,int room) {g.mapSetPosition(room);g.atlas_.safeUntil=g.tick_+100;}
+    static int mapFindAt(Game& g) {
+        auto& map=g.atlas_;
+        map.finds.push_back({map.position,map.floor,0,int(g.calendarDay()),false});
+        return int(map.finds.size())-1;
+    }
+    static void mapDeath(Game& g) {g.finish(Phase::Dead);}
+    static void mapTripAlarm(Game& g) {
+        auto& map=g.atlas_;
+        map.traps.push_back({map.position,map.floor,MapTrap::AlarmPlate,0});
+        map.safeUntil=0;
+    }
+    static void mapRecoveryCrew(Game& g,int id,int room) {
+        for(int officer=inmateCount;officer<actorCount;++officer) g.developer(DevAction::Release,officer,0);
+        auto& map=g.atlas_;const auto& where=map.rooms[room];
+        const auto generation=g.communityState_.contacts[id].generation;
+        map.operation=2;map.deployed.set(id);map.monitored.set(id);
+        g.encounters_.crew[id]=generation+1;
+        auto& assignment=g.plan_.members[id];
+        assignment.role=int(Duty::Recover);assignment.state=Inside;assignment.kit[4]=1;
+        auto& walker=map.actors[id];
+        walker={};walker.generation=generation;walker.floor=where.floor;walker.node=where.node;
+        walker.position=walker.previous=where.door;walker.outside=true;
+    }
+    static void mapBuilding(Game& g,bool worked=true) {g.mapConstruction(worked,true);}
     static int treasury(const Game& g) {return g.prison_.wallet;}
     static void stockTakeaway(Game& g,int meal) {
         g.prison_.place=PublicPlace::Dining;g.prison_.plan.meals[0]={480,900};
@@ -2707,6 +2732,173 @@ void deathSentences(const std::shared_ptr<Writing>& writing,const std::filesyste
 
 }
 
+void prisonMapCoverage(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    const auto start=[&](unsigned seed,bool revised=false) {
+        Game g(writing,seed,12,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.begin();g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));
+        g.fieldAction(fieldCode(FieldAction::Enable));g.fieldAction(fieldCode(FieldAction::LiveClock));
+        g.fieldAction(fieldCode(FieldAction::FreeMotion));g.storageAction(storageCommand(StorageAction::Enable));
+        g.mapAction(mapCode(revised ? MapMove::EnableRevised : MapMove::Enable));return g;
+    };
+    auto game=start(12);
+    const auto& map=game.prisonMap();
+    expect(map.enabled && std::ranges::count(map.rooms,MapRoom::Cell,&PrisonRoom::kind)==inmateCount+1,
+        "The prison map did not reserve a real cell for every resident slot.");
+    expect(map.floors[0].width>map.floors[1].width && map.floors[0].width!=start(45).prisonMap().floors[0].width,
+        "Prison floors should vary by floor and sentence.");
+    expect(!game.mapEntryBarrier().empty(),"A cell door was accessible before the first movement.");
+    game.advance((game.dailyPlan(0).meals[0].open-480)*game.minuteSteps());
+    game.mapAction(mapCode(MapMove::Sneak));
+    expect(map.outside && map.floor==map.rooms[0].floor && game.mapRoomAtDoor()==0,"The map did not start beside Eli's door.");
+    const auto startAt=map.position;
+    game.mapAction(mapCode(MapMove::Steer,galleryRight));game.advance(9);
+    expect(map.position.x>startAt.x && map.position.x-startAt.x<galleryUnit,"Map movement jumped an entire tile.");
+    game.save(save);
+    auto restored=Game::load(writing,save);
+    expect(restored.digest()==game.digest(),"Position or roster was lost on mid-walk save and load.");
+    restored.advance(12);game.advance(12);
+    expect(restored.digest()==game.digest(),"The restored patrol and movement timeline diverged.");
+    const auto stair=std::ranges::find_if(map.rooms,[&](const auto& room){return room.kind==MapRoom::Stair && room.floor==map.floor;});
+    expect(stair!=map.rooms.end(),"The upper wing was missing a link to ground.");
+    const int door=int(stair-map.rooms.begin());
+    Verification::mapAt(game,door);game.mapAction(mapCode(MapMove::Enter,door));
+    expect(map.eliFeed.action==FeedAction::Stairs && map.pendingRoom==door,"Stairs skipped their camera cue.");
+    game.advance(32);
+    expect(map.floor==0 && map.outside && game.mapRoomAtDoor()==stair->link,"Taking a stair did not move to the matching landing.");
+    Verification::mapAt(game,0);game.mapAction(mapCode(MapMove::Enter,0));game.advance(24);
+    expect(!map.outside && map.room<0,"Eli could not return through the open cell door.");
+    const auto roomCount=map.rooms.size();
+    Verification::mapBuilding(game);
+    expect(map.revision==1 && map.rooms.size()==roomCount+1,"A completed construction shift did not open an annex.");
+    auto feeds=start(15);
+    auto& film=feeds.prisonMap();
+    feeds.advance((feeds.dailyPlan(0).meals[0].open-480)*feeds.minuteSteps());
+    feeds.mapAction(mapCode(MapMove::Sneak));
+    expect(film.eliFeed.action==FeedAction::SlipOut,"Sneaking did not cue the camera.");
+    feeds.mapAction(mapCode(MapMove::Enter,0));
+    expect(film.outside && film.pendingRoom==0 && film.eliFeed.action==FeedAction::OpenDoor,"The door did not wait for its cue.");
+    feeds.advance(7);feeds.save(save);
+    auto atDoor=Game::load(writing,save);
+    expect(atDoor.digest()==feeds.digest(),"An animated door transition was lost on reload.");
+    feeds.advance(17);atDoor.advance(17);
+    expect(!film.outside && feeds.digest()==atDoor.digest(),"A pending door transition diverged after reload.");
+    feeds.mapAction(mapCode(MapMove::Sneak));
+    const auto vault=std::ranges::find(film.rooms,MapRoom::Vault,&PrisonRoom::kind);
+    expect(vault!=film.rooms.end(),"Missing vault for key and entry camera checks.");
+    const int vaultId=int(vault-film.rooms.begin());
+    Verification::mapAt(feeds,vaultId);
+    const int find=Verification::mapFindAt(feeds);
+    feeds.mapAction(mapCode(MapMove::Collect,find));
+    expect(film.eliFeed.action==FeedAction::PickUp,"Collecting a find did not cue the camera.");
+    Verification::fillCarry(feeds,storageId(StorageKind::Trade,8),1);
+    feeds.mapAction(mapCode(MapMove::Key,vaultId));
+    expect(film.eliFeed.action==FeedAction::Unlock && film.pendingRoom==vaultId,"Unlocking did not cue the key animation.");
+    feeds.advance(36);
+    expect(!film.outside && film.room==vaultId,"The vault was not entered after the key animation.");
+    feeds.mapAction(mapCode(MapMove::Sneak));
+    expect(film.outside,"Eli could not slip back into the corridor.");
+    Verification::mapAt(feeds,vaultId);
+    Verification::fillCarry(feeds,storageId(StorageKind::Trade,7),1);
+    feeds.mapAction(mapCode(MapMove::Force,vaultId));
+    expect(film.eliFeed.action==FeedAction::ForceDoor && film.alarm,"Forced entry did not cue the camera and alert patrol.");
+    feeds.mapAction(mapCode(MapMove::Surrender));
+    expect(film.eliFeed.action==FeedAction::Surrender && film.outside,"Surrender skipped raising hands.");
+    feeds.advance(30);
+    expect(!film.outside && film.eliFeed.action==FeedAction::Caught && film.eliFeed.lost(),"Capture left the camera running.");
+    auto terminal=start(15);
+    terminal.advance((terminal.dailyPlan(0).meals[0].open-480)*terminal.minuteSteps());
+    terminal.mapAction(mapCode(MapMove::Sneak));
+    Verification::mapDeath(terminal);
+    expect(terminal.prisonMap().eliFeed.action==FeedAction::Dead && terminal.prisonMap().eliFeed.lost(),"Death left the camera running.");
+    auto recovery=start(15);
+    const auto& teamwork=recovery.prisonMap();
+    recovery.advance((recovery.dailyPlan(0).meals[0].open-480)*recovery.minuteSteps());
+    recovery.mapAction(mapCode(MapMove::Sneak));
+    const int porter=2;
+    Verification::mapRecoveryCrew(recovery,porter,vaultId);
+    Verification::mapAt(recovery,vaultId);
+    recovery.advance(5);
+    expect(teamwork.actors[porter].feed.action==FeedAction::Unlock && teamwork.actors[porter].entering==vaultId,
+        "The teammate with the assigned seal did not play a key animation.");
+    const int stock=teamwork.rooms[vaultId].stock;
+    recovery.advance(45);
+    expect(teamwork.actors[porter].feed.action==FeedAction::PickUp && teamwork.rooms[vaultId].stock==stock-1 &&
+        teamwork.actors[porter].cargo==cashFind && !teamwork.objective,
+        "The teammate did not collect and hold real stock.");
+    recovery.advance(55);
+    expect(teamwork.actors[porter].cargo<0 && teamwork.objective && teamwork.haulCredits>0,
+        "The teammate did not return the collected stock to the group.");
+    std::set<int> heights;
+    for(unsigned seed=0;seed<96;++seed) {
+        auto layout=start(seed,true);
+        const auto& prison=layout.prisonMap();
+        heights.insert(int(prison.floors.size()));
+        expect(prison.floors[0].width>=170000 &&
+            std::ranges::count(prison.rooms,MapRoom::Cell,&PrisonRoom::kind)==inmateCount+1,
+            "The expanded prison did not make space for all residents.");
+        for(const auto& floor:prison.floors) {
+            expect(std::ranges::none_of(floor.chart,[](unsigned char tile){return tile!=0;}),
+                "The generator revealed an area before Eli explored.");
+            std::set<int> reached;
+            std::queue<int> todo;
+            todo.push(0);reached.insert(0);
+            while(!todo.empty()) {
+                const int node=todo.front();todo.pop();
+                for(int next:floor.nodes[node].links) if(reached.insert(next).second) todo.push(next);
+            }
+            expect(reached.size()==floor.nodes.size(),"A prison wing contained an isolated corridor.");
+        }
+        for(const auto& room:prison.rooms) {
+            expect(std::ranges::any_of(prison.floors[room.floor].halls,[&](auto area){return area.contains(room.door);}),
+                "A room door had no walkable approach.");
+            if(room.kind==MapRoom::Stair)
+                expect(prison.rooms[room.link].floor!=room.floor && prison.rooms[room.link].kind==MapRoom::Stair,
+                    "A generated stair did not reach another floor.");
+        }
+        const auto rooms=prison.rooms.size();
+        Verification::mapBuilding(layout,false);
+        expect(prison.rooms.size()==rooms+1,"An expanded prison ran out of annex sites on the first expansion.");
+        for(const auto& floor:prison.floors)
+            expect(std::ranges::none_of(floor.chart,[](unsigned char tile){return tile!=0;}),
+                "Background construction revealed an unexplored corridor.");
+        for(int week=0;week<3;++week) {
+            int visits=0;
+            for(int day=0;day<7;++day) if(layout.infirmaryHours(week*7+day)) ++visits;
+            expect(visits>=2 && visits<=3,"The weekly clinic rota was outside two or three visits.");
+        }
+    }
+    expect(heights==std::set<int>{2,3,4,5},"Every sentence had the same number of levels.");
+    auto updated=start(15,true);
+    const auto& wings=updated.prisonMap();
+    expect(!updated.facilityOpen(PublicPlace::Infirmary),"The new clinic was open during intake hours.");
+    const auto consultation=updated.infirmaryHours(0);
+    updated.advance((consultation.open-480)*updated.minuteSteps());
+    expect(updated.facilityOpen(PublicPlace::Infirmary),"The nurse missed the scheduled clinic.");
+    updated.mapAction(mapCode(MapMove::Sneak));
+    const auto first=wings.position;
+    const auto node=wings.floors[wings.floor].nodes[wings.rooms[0].node].position;
+    const bool horizontal=std::abs(node.x-first.x)>std::abs(node.y-first.y);
+    updated.mapAction(mapCode(MapMove::Steer,horizontal ? (node.x>first.x ? galleryRight : galleryLeft) :
+        (node.y>first.y ? galleryDown : galleryUp)));
+    updated.advance(8);
+    const int distance=std::abs(wings.position.x-first.x)+std::abs(wings.position.y-first.y);
+    expect(distance>625 && distance<1600,"Walking was too slow or jumped a tile on the new map.");
+    expect(wings.floors[wings.floor].chartDoors.size()>0 &&
+        std::ranges::any_of(wings.floors[wings.floor].chart,[](unsigned char v){return v>0;}),
+        "Walking did not update the board.");
+    updated.save(save);
+    auto newMapReplay=Game::load(writing,save);
+    expect(newMapReplay.digest()==updated.digest(),"A new layout or its explored patches changed on reload.");
+    Verification::mapTripAlarm(updated);updated.advance(5);
+    expect(wings.alarm && wings.line.find("alarm plate")!=std::string::npos,"The new alarm plate did not raise an alarm.");
+    auto building=start(15,true);
+    const auto oldRooms=building.prisonMap().rooms.size();
+    Verification::mapBuilding(building);
+    expect(building.prisonMap().revision==1 && building.prisonMap().rooms.size()==oldRooms+1,
+        "A construction shift could not open an annex on a generated wing.");
+    std::cout<<"PASS  96 seeded prison layouts, connected floors, hidden construction, clinic rota, map replay, traps and camera cues.\n";
+}
+
 int main(int argc,char** argv) try {
     if(argc<3) {
         std::cout<<"Usage: diary_headless --test DIALOGUE | --replay DIALOGUE SAVE\n";
@@ -2730,6 +2922,7 @@ int main(int argc,char** argv) try {
     std::cout<<"PASS  Validated "<<writing->lines().size()<<" distinct authored lines and report fragments.\n";
     physics(); replay(writing,saves); allActions(writing); survival(writing,saves); medicine(writing); narrative(writing);
     modern(writing,saves); dailyVariety(writing,saves); workEmergencies(writing,saves); stagedCare(writing,saves); progressionAndEnvironment(writing,saves); renovations(writing,saves); medicalReports(writing,saves); balancedWorkAndCare(writing,saves); expandedEconomy(writing,saves); communalPrison(writing,saves); communityPrison(writing,saves); prisonServices(writing,saves); clinicAndTravel(writing,saves); dailyApplications(writing,saves); optionalShowerSupplies(writing,saves); queuedActivities(writing,saves); refinedServices(writing,saves); morningRegistration(writing,saves); tougherSurvival(writing); newRoutines(writing,saves); wingEncounters(writing,saves); plannedOperations(writing,saves); fieldSessions(writing,saves); marketAndFoley(writing,saves); liveGalleries(writing,saves); freeGalleryMovement(writing,saves); sharedStorageAndOrders(writing,saves); occasionalBids(writing,saves); socialVisits(writing,saves); escapeScenarios(writing,saves); deathSentences(writing,saves);
+    prisonMapCoverage(writing,saves);
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<"FAIL  "<<e.what()<<'\n';
