@@ -4,7 +4,7 @@
 
 namespace wd {
 enum class FieldAction { Enable, Survey, Mark, ComeHome, Call, Brief, Dismiss, Attend, Cut, ReserveCut,
-    Ledger, CashIn, CashOut, Ask, Dispatch, Gift, Pay, Honor, Use, CloseMeeting, CollectibleIn, CollectibleOut, Agenda, LiveClock, Sketch, Gather, Challenge, Count };
+    Ledger, CashIn, CashOut, Ask, Dispatch, Gift, Pay, Honor, Use, CloseMeeting, CollectibleIn, CollectibleOut, Agenda, LiveClock, Sketch, Gather, Challenge, FreeMotion, Provision, EatRation, DiscardFind, PackTool, Count };
 constexpr int fieldCode(FieldAction action,int actor=eliSlot,int item=0) {return int(action)*4096+actor*64+item;}
 inline constexpr int teamSlot=eliSlot+1;
 inline constexpr std::array findNames{"Apple","Thread","Puzzle book","Workshop token","Lucky button","Chalk tin","Picture postcard","Pocket almanac","Embroidered patch","Carved chess rook","Folded paper star","Book of riddles","Credits"};
@@ -48,7 +48,35 @@ struct MapWalker {
     int generation=-1,cell=-1;
     std::vector<int> notes;
 };
+inline constexpr std::array expeditionFood{Goods::Apple,Goods::Bread,Goods::Yogurt};
+inline constexpr std::array rationWeight{190,310,220};
+inline constexpr std::array gearWeight{190,140,380,290,180,540,830,330,410,690,880,75};
+inline constexpr std::array findWeight{190,140,380,290,160,280,130,520,200,340,120,460,60};
+struct GalleryPack {
+    std::array<int,expeditionFood.size()> rations{};
+    std::array<int,findNames.size()> finds{};
+    std::array<int,6> tools{};
+    FindCondition condition;
+};
+inline constexpr int galleryUnit=1024;
+inline constexpr int galleryUp=1,galleryRight=2,galleryDown=4,galleryLeft=8,gallerySprint=16;
+struct GalleryBody {
+    int x{},y{},previousX{},previousY{},vx{},vy{},breath{},waypoint=-1;
+    bool running{},winded{};
+    GalleryPack pack;
+};
+struct GalleryMotion {
+    bool enabled{};
+    int keys{},endurance{},recovery{};
+    std::int64_t nextHazard{},restUntil{};
+    GalleryBody eli;
+    std::array<int,expeditionFood.size()> plannedFood{};
+    std::array<int,6> plannedTools{};
+    std::array<int,inmateCount> conditioning{};
+    std::array<GalleryBody,inmateCount> crew;
+};
 struct DistrictClock {
+    GalleryMotion motion;
     bool enabled{},offence{},reported{};
     int direction=4,previous=-1,renovatedDay=-1;
     std::int64_t strikeAt{},opponentAt{};

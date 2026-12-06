@@ -12,6 +12,7 @@ struct Choice {
 };
 using H=Hotspot;
 using A=Action;
+constexpr float rowHeight=47.f, scrollStep=42.f;
 
 H actionSpot(A action,const Game& g) {
     switch(action) {
@@ -143,6 +144,8 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
         case H::Heater: fixtureSwitch(6); break;
         case H::Ceiling: fixtureSwitch(7); break;
         case H::Eli: {
+            if(g.storageEnabled()) add("Inventory",Command::Inventory,int(StorageSite::Cell));
+            else if(g.fieldPackingAvailable(eliSlot)) add("Expedition inventory",Command::GalleryInventory,eliSlot);
             if(g.field().enabled) {
                 if(g.surveyBarrier().empty()) {
                     add("Explore the grounds",Command::FieldDo,fieldCode(FieldAction::Survey));
@@ -272,21 +275,38 @@ void Interface::toggleWorldMenu(int key) {
         dismissWorldMenu();
         return;
     }
-    pinned_=key;hoverPin_=key;suppressed_=-1;hoverFade_=1;menuOffset_=0;
+    if(hoverPin_!=key) menuOffset_=menuTarget_=0;
+    pinned_=key;hoverPin_=key;suppressed_=-1;hoverFade_=1;
 }
 bool Interface::dismissWorldMenu(float seconds) {
     if(hoverPin_<0) return false;
     suppressed_=hoverPin_;
-    pinned_=-1;hoverPin_=-1;hoverFade_=0;hoverAt_=seconds;menuBounds_={};menuOffset_=0;
+    pinned_=-1;hoverPin_=-1;hoverFade_=0;hoverAt_=seconds;
+    menuBounds_=menuTrack_=menuThumb_={};menuOffset_=menuTarget_=menuLimit_=0;endWorldScroll();
     return true;
 }
-void Interface::stepWorldMenu(int delta) {
-    menuOffset_=std::clamp(menuOffset_+delta,0,std::max(0,menuSize_-menuRows_));
+bool Interface::stepWorldMenu(float rows) {
+    if(hoverPin_<0 || menuLimit_<=0) return false;
+    menuTarget_=std::clamp(menuTarget_+rows*scrollStep,0.f,menuLimit_);
+    return true;
 }
-bool Interface::scrollWorld(float x,float y,int delta) {
+bool Interface::scrollWorld(float x,float y,double amount) {
     if(hoverPin_<0 || !menuBounds_.contains(x/scale_,y/scale_)) return false;
-    stepWorldMenu(delta);
+    stepWorldMenu(-static_cast<float>(amount));
     return true;
+}
+bool Interface::beginWorldScroll(float x,float y) {
+    if(!menuTrack_.contains(x/scale_,y/scale_)) return false;
+    menuDragGrab_=menuThumb_.contains(x/scale_,y/scale_) ? y/scale_-menuThumb_.y : menuThumb_.h/2;
+    menuDragging_=true;
+    dragWorldScroll(y);
+    return true;
+}
+void Interface::dragWorldScroll(float y) {
+    if(!menuDragging_) return;
+    const float travel=menuTrack_.h-menuThumb_.h;
+    if(travel>0)
+        menuOffset_=menuTarget_=menuLimit_*std::clamp((y/scale_-menuTrack_.y-menuDragGrab_)/travel,0.f,1.f);
 }
 void Interface::sceneMenus(Frame& frame,const Game& game,const Screen& ui,float time) {
     struct Mark { const Frame::Interaction* pin; float x,y; int key; };
@@ -311,14 +331,15 @@ void Interface::sceneMenus(Frame& frame,const Game& game,const Screen& ui,float 
     }
     if(!hot || hot->key!=suppressed_) suppressed_=-1;
     if(hot && hot->key==suppressed_) hot=nullptr;
-    const auto inside=menuBounds_.contains(mouseX_,mouseY_);
+    const auto inside=menuDragging_ || menuBounds_.contains(mouseX_,mouseY_);
     if(inside || (hot && active && hot->key==active->key)) lastMenuHit_=time;
     if(hot && hot->key!=hoverPin_ && !inside && (pinned_<0 || !active)) {
         active=hot;
-        hoverAt_=lastMenuHit_=time;hoverPin_=hot->key;menuOffset_=0;
+        hoverAt_=lastMenuHit_=time;hoverPin_=hot->key;menuOffset_=menuTarget_=0;
     } else if(!active || (pinned_<0 && time-lastMenuHit_>.36f)) {
-        hoverPin_=-1;pinned_=-1;active=nullptr;menuBounds_={};
+        hoverPin_=-1;pinned_=-1;active=nullptr;menuBounds_={};menuLimit_=0;endWorldScroll();
     }
+    menuTrack_=menuThumb_={};
 
     for(const auto& mark:marks) {
         const bool chosen=active && active->key==mark.key;
@@ -334,20 +355,24 @@ void Interface::sceneMenus(Frame& frame,const Game& game,const Screen& ui,float 
 
     if(!active) return;
     const auto rows=choices(game,ui,*active->pin);
-    constexpr float width=276, head=47,rowHeight=47;
-    menuRows_=std::max(3,std::min(6,int((room.h-141)/rowHeight)));
-    menuSize_=int(rows.size());
-    menuOffset_=std::clamp(menuOffset_,0,std::max(0,menuSize_-menuRows_));
-    const bool scroll=menuSize_>menuRows_;
-    const float height=head+rowHeight*std::min(menuRows_,menuSize_)+(scroll ? 31.f : 8.f);
+    constexpr float width=276, head=47;
+    const float contentHeight=rowHeight*rows.size();
+    const float visibleHeight=std::min(contentHeight,std::clamp(room.h-141,3*rowHeight,6*rowHeight));
+    menuLimit_=contentHeight-visibleHeight;
+    menuTarget_=std::clamp(menuTarget_,0.f,menuLimit_);
+    menuOffset_=std::clamp(menuOffset_,0.f,menuLimit_);
+    menuOffset_=ui.reduced || std::abs(menuTarget_-menuOffset_)<.1f ? menuTarget_ :
+        mix(menuOffset_,menuTarget_,1-std::exp(-uiDelta_*21.f));
+    const bool scroll=menuLimit_>0;
+    const float height=head+visibleHeight+8.f;
     const bool right=active->x+width+23<room.x+room.w;
     const float x=std::clamp(active->x+(right ? 16.f : -width-16.f),room.x+11,room.x+room.w-width-11);
     const float y=std::clamp(active->y-25.f,room.y+45,room.y+room.h-height-17.f);
-    menuBounds_={x-8,y-3,width+16,height+6};
     hoverFade_=ui.reduced || pinned_>=0 ? 1.f : smooth((time-hoverAt_)/.16f);
-    if(hoverFade_<=0.f) return;
     const float fade=hoverFade_;
     const float top=y+(1-fade)*7;
+    menuBounds_={x-8,top-3,width+16,height+6};
+    if(hoverFade_<=0.f) return;
     const auto shade=[&](unsigned color,float a=1.f){return tint(color,a*fade);};
     const float edge=right ? x : x+width;
     const float lineY=top+24;
@@ -362,33 +387,46 @@ void Interface::sceneMenus(Frame& frame,const Game& game,const Screen& ui,float 
     const auto title=wrap(active->pin->label,16,width-32,1);
     if(!title.empty()) label(x+15,top+29,title.front(),16,shade(0x364747),1);
     rule(x+11,top+41,width-22,shade(0xc3ac83));
-    for(int i=0;i<menuRows_ && menuOffset_+i<menuSize_;++i) {
-        const auto& choice=rows[menuOffset_+i];
-        const Rect item{x+6,top+head+i*rowHeight,width-12,rowHeight-3};
+    const Rect viewport{x+6,top+head,width-(scroll ? 30.f : 12.f),visibleHeight};
+    const float bottom=viewport.y+viewport.h;
+    textClip_=viewport;
+    for(int i=int(menuOffset_/rowHeight);i<int(rows.size());++i) {
+        const Rect item{viewport.x,viewport.y+i*rowHeight-menuOffset_,viewport.w,rowHeight-3};
+        if(item.y>=bottom) break;
+        const float shownTop=std::max(item.y,viewport.y),shownBottom=std::min(item.y+item.h,bottom);
+        if(shownBottom<=shownTop) continue;
+        const auto& choice=rows[i];
+        const Rect visible{item.x,shownTop,item.w,shownBottom-shownTop};
         const bool available=choice.command!=Command::None;
-        const bool hovered=available && bind(item,choice.command,choice.argument);
-        if(hovered) round(item,7,shade(0xe5c99a));
-        const auto words=wrap(choice.text,13,width-45,1);
+        const bool hovered=available && bind(visible,choice.command,choice.argument);
+        if(hovered && !menuDragging_) {
+            if(visible.h>=item.h-.02f) round(item,7,shade(0xe5c99a));
+            else rect(visible,shade(0xe5c99a));
+        }
+        const auto words=wrap(choice.text,13,item.w-34,1);
         const bool sub=!choice.detail.empty();
         if(!words.empty()) label(item.x+9,item.y+(sub || words.size()>1 ? 16 : 26),words.front(),13,
             shade(available ? 0x30393c : 0x635f55),1);
         if(sub || words.size()>1) {
-            const auto detail=sub ? wrap(choice.detail,11,width-44) : std::vector<std::string>{words[1]};
+            const auto detail=sub ? wrap(choice.detail,11,item.w-34) : std::vector<std::string>{words[1]};
             if(!detail.empty()) label(item.x+9,item.y+32,detail.front(),11,shade(0x59594d));
         }
-        if(available) label(x+width-21,item.y+26,choice.command==Command::RemoveQueuedActivity ? "x" : ">",12,shade(0x924e37),1);
-        if(i+1<menuRows_ && menuOffset_+i+1<menuSize_) rule(x+14,item.y+item.h,width-28,shade(0xd7c4a1));
+        if(available) label(item.x+item.w-15,item.y+26,choice.command==Command::RemoveQueuedActivity ? "x" : ">",12,shade(0x924e37),1);
+        const float divider=item.y+item.h;
+        if(i+1<int(rows.size()) && divider>=viewport.y && divider+1<=bottom)
+            rule(item.x+8,divider,item.w-16,shade(0xd7c4a1));
     }
+    textClip_.reset();
     if(scroll) {
-        const float bottom=top+height-29;
-        if(menuOffset_>0 && bind({x+11,bottom,62,23},Command::MenuScroll,-menuRows_))
-            round({x+11,bottom,62,23},5,shade(0xe5c99a));
-        if(menuOffset_+menuRows_<menuSize_ && bind({x+width-72,bottom,61,23},Command::MenuScroll,menuRows_))
-            round({x+width-72,bottom,61,23},5,shade(0xe5c99a));
-        if(menuOffset_>0) label(x+20,bottom+16,"Earlier",11,shade(0xc58757),1);
-        if(menuOffset_+menuRows_<menuSize_) label(x+width-62,bottom+16,"More",11,shade(0xc58757),1);
-        const auto count=std::to_string(menuOffset_+1)+"-"+std::to_string(std::min(menuSize_,menuOffset_+menuRows_))+" of "+std::to_string(menuSize_);
-        label(x+(width-measure(count,11,1))*.5f,bottom+16,count,11,shade(0x59594d),1);
+        menuTrack_={x+width-22,viewport.y,17,viewport.h};
+        const float thumbHeight=std::max(24.f,menuTrack_.h*visibleHeight/contentHeight);
+        const float thumbY=menuTrack_.y+(menuTrack_.h-thumbHeight)*menuOffset_/menuLimit_;
+        menuThumb_={menuTrack_.x,thumbY,menuTrack_.w,thumbHeight};
+        const bool scrollHot=bind(menuTrack_,Command::MenuScroll,1) || menuDragging_;
+        round({menuTrack_.x+6,menuTrack_.y,5,menuTrack_.h},2.5f,shade(0xe1cfac));
+        round({menuThumb_.x+5,thumbY,7,thumbHeight},3.5f,shade(scrollHot ? 0x4d6c66 : 0x89765e));
+    } else {
+        endWorldScroll();
     }
 }
 }

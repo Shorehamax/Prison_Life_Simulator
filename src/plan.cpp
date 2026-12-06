@@ -7,7 +7,6 @@ namespace {
 using P=PlanAction;
 constexpr std::array carriedGoods{Goods::Apple,Goods::Thread,Goods::Puzzle,Goods::WorkshopToken};
 constexpr int seal=4,alarmTile=5,firstWeapon=6,ammo=11;
-enum CrewPosition { Inside, Clear, Caught };
 int span(int a,int b,int w) {return std::abs(a%w-b%w)+std::abs(a/w-b/w);}
 }
 int Game::planRoll(int bound) {
@@ -101,11 +100,17 @@ void Game::planAction(int code) {
     }
     if(act==P::Deposit) {
         if(!carriedKit(item)) return;
+        if(storageEnabled() && storageWeight(StorageSite::Team)+gearWeight[item]>storageCapacity(StorageSite::Team)) {
+            record();p.notice="The team locker is full.";return;
+        }
         record();moveKit(item,-1);++p.shared[item];p.notice="Stored one "+std::string(kitNames[item])+" in the team locker.";return;
     }
     if(act==P::Request || act==P::Take) {
         if((item<seal && carriedKit(item)>=personalLimit(carriedGoods[item])) || ((item==seal || item==alarmTile) && carriedKit(item)>=9)) return;
         if(!p.shared[item] || (leader>=0 && act==P::Request && tick_<p.nextPetition)) return;
+        if(storageEnabled() && storageWeight(StorageSite::Cell)+gearWeight[item]>storageCapacity(StorageSite::Cell)) {
+            record();p.notice="There is no room in Eli's locker.";return;
+        }
         record();
         if(leader>=0) {
             auto& boss=communityState_.contacts[leader];
@@ -130,7 +135,14 @@ void Game::planAction(int code) {
     }
     if((act!=P::Assign && act!=P::Return) || leader>=0) return;
     if(act==P::Assign && p.shared[item]<1) return;
+    if(act==P::Assign && field_.clock.motion.enabled && packWeight(id)+gearWeight[item]>packCapacity(id)) {
+        record();p.notice=(id==eliSlot ? std::string("Eli") : personName(id))+"'s pack is too heavy for that.";
+        return;
+    }
     if(act==P::Return && member.kit[item]<1) return;
+    if(act==P::Return && storageEnabled() && storageWeight(StorageSite::Team)+gearWeight[item]>storageCapacity(StorageSite::Team)) {
+        record();p.notice="There is no room to return this to the team locker.";return;
+    }
     record();int amount=act==P::Assign ? 1 : -1;
     p.shared[item]-=amount;member.kit[item]+=amount;
     p.notice=std::string(kitNames[item])+(amount>0 ? " assigned to " : " returned by ")+(id==eliSlot ? "Eli" : personName(id))+".";
@@ -287,8 +299,9 @@ void Game::generateOperation() {
     auto& kit=p.members[eliSlot].kit;
     for(int item:{0,1,3}) if(kit[item]>0) {--kit[item];++e.shields;}
     if(f.enabled && p.kind==2 && p.loud) observeField();
+    if(f.clock.motion.enabled) spawnGalleryBodies();
     e.trail.fill(e.cell);revealMap();
-    e.line=p.kind==2 && p.loud ? "The alarm tile opened the vault circuit. Patrols are searching." : "Three brass seals light the exit. Explore the dark tiles.";
+    e.line=p.kind==2 && p.loud ? "The alarm tile opened the vault circuit. Patrols are searching." : f.clock.motion.enabled ? "Three brass seals unlock the final exit." : "Three brass seals light the exit. Explore the dark tiles.";
 }
 int Game::nextMapStep(int from,int to,bool avoidPatrol) const {
     const auto& p=plan_;if(from==to || to<0 || from<0) return from;
@@ -346,8 +359,12 @@ void Game::crewTurn() {
             }
             if(m.goal>=0) goal=m.goal;
         }
-        m.cell=nextMapStep(m.cell,goal,true);
-        if(field_.enabled && !lawfulSurvey() && mazeTile(m.cell)>='a' && mazeTile(m.cell)<='a'+cashFind) mapDiscovery(m.cell);
+        if(field_.clock.motion.enabled) {
+            auto& body=field_.clock.motion.crew[id];
+            if(body.waypoint<0)
+                body.waypoint=nextMapStep(m.cell,goal,true);
+        } else m.cell=nextMapStep(m.cell,goal,true);
+        if(field_.enabled && !lawfulSurvey() && mazeTile(m.cell)>='a' && mazeTile(m.cell)<='a'+cashFind) mapDiscovery(m.cell,id);
         char tile=mazeTile(m.cell);if(tile>='1' && tile<='3') e.seals|=1<<(tile-'1');
         if(!field_.survey && e.seals==7 && m.cell==p.exit) {m.state=Clear;continue;}
         if(m.role==int(Duty::Carry) && span(m.cell,e.cell,p.width)<3 && !e.shields && m.kit[0]) {--m.kit[0];++e.shields;}
@@ -381,8 +398,17 @@ void Game::settleCrew(bool eliClear) {
         }
     }
     if(!eliClear) p.members[eliSlot].kit={};
+    if(field_.clock.motion.enabled) returnGalleryPacks();
     if(field_.enabled && held) observeField();
     p.notice=std::to_string(free)+" crew returned clear, "+std::to_string(held)+" detained."+(field_.enabled && !field_.noticed ? "" : " Security has been reinforced.");
+    if(field_.clock.motion.enabled) {
+        const char* context=held || !eliClear ? "gallery_debrief_held" : field_.noticed ? "gallery_debrief_alarm" : "gallery_debrief_clear";
+        const auto pool=writing_->communityWords.find(context);
+        if(pool!=writing_->communityWords.end()) {
+            const auto& lines=pool->second;
+            p.notice+=" "+lines[(seed_+p.runs*11u+unsigned(tick_/minuteSteps()))%lines.size()];
+        }
+    }
 }
 void Game::resolveOperation(bool success) {
     auto& p=plan_;

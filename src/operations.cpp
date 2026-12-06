@@ -34,8 +34,13 @@ constexpr int applicantId=inmateCount;
 constexpr std::array families{WorkFamily::Finishing,WorkFamily::Supply,WorkFamily::Grounds,WorkFamily::Finishing,
     WorkFamily::Food,WorkFamily::Finishing,WorkFamily::Supply,WorkFamily::Supply,WorkFamily::Technical,
     WorkFamily::Grounds,WorkFamily::Finishing,WorkFamily::Technical,WorkFamily::Supply,WorkFamily::Technical,
-    WorkFamily::Finishing,WorkFamily::Technical,WorkFamily::Grounds};
-constexpr std::array targetSkill{0,0,100,150,100,305,0,175,325,130,630,720,760,890,960,1070,0};
+    WorkFamily::Finishing,WorkFamily::Technical,WorkFamily::Grounds,
+    WorkFamily::Technical,WorkFamily::Grounds,WorkFamily::Food,WorkFamily::Supply,WorkFamily::Technical,WorkFamily::Finishing};
+constexpr std::array targetSkill{0,0,100,150,100,305,0,175,325,130,630,720,760,890,960,1070,0,290,125,210,850,1050,1160};
+constexpr std::array extraWork{A::Repair,A::Stockroom,A::Canteen,A::Stockroom,A::Electronics,A::Archive};
+constexpr std::array extraTitles{"Install cell fittings","Clean the shop floor","Sanitise the canteen","Audit shop inventory","Calibrate workshop equipment","Reconcile accounts"};
+constexpr std::array extraRates{11,7,8,21,27,32};
+constexpr std::array openings{0,0,0,3,5,7};
 bool overlap(WorkSlot a,WorkSlot b) {return a.start>=0 && b.start>=0 && a.start<b.end && b.start<a.end;}
 int tally(const std::array<int,int(Waste::Count)>& pieces) {return std::accumulate(pieces.begin(),pieces.end(),0);}
 int seatsUsed(const AssignedCrew& crew) {return int(crew.residents.count())+int(crew.eli);}
@@ -49,8 +54,22 @@ unsigned Game::serviceRandom(unsigned bound) {
 Action Game::jobAt(int index) const {
     if(index<0 || index>=workListingCount()) return A::Count;
     if(index==wasteJob) return A::WasteCollection;
+    if(index>=originalServiceJobs) return extraWork[index-originalServiceJobs];
     return index<int(jobs.size()) ? jobs[index] : premiumJobs[index-jobs.size()];
 }
+int Game::activeWorkAssignment() const {
+    return storage_.activeAssignment>=0 ? storage_.activeAssignment : jobIndex(shift_.job);
+}
+int Game::assignmentRate(int job) const {
+    return job>=originalServiceJobs ? extraRates.at(job-originalServiceJobs) : jobInfo(jobAt(job)).rate;
+}
+bool Game::essentialAssignment(int job,const NoticeDay& plan) const {
+    return job==laundryJob || job==kitchenJob || job==shopJob || job==wasteJob ||
+        job==jobIndex(A::Canteen) || job==shopCleaningJob || job==kitchenSanitationJob ||
+        (job==jobIndex(A::Repair) && plan.shower && plan.work[job].end<plan.shower.open);
+}
+bool Game::laterAssignment(int job) const {return job>=inventoryAuditJob;}
+bool Game::shopCleaning() const {return activeWorkAssignment()==shopCleaningJob;}
 const AssignedCrew& Game::workCrew(int index,bool tomorrow) const {
     return (tomorrow ? service_.next : service_.today).crews.at(index);
 }
@@ -93,9 +112,31 @@ NoticeDay Game::arrangeServices(Tick day,NoticeDay plan,bool live) const {
     }
     plan.renovation=renovationDistrict(day);
     if(plan.renovation>=0) schedule(8,780);
+    if(storageEnabled()) {
+        // Only put installation personnel on the rota when there are paid orders.
+        if(installationPending()) schedule(installationJob,805+int(roll%5)*12);
+        if(plan.shop) schedule(shopCleaningJob,plan.shop.close+8);
+        const auto last=std::find_if(plan.meals.rbegin(),plan.meals.rend(),[](TimeWindow window){return bool(window);});
+        if(last!=plan.meals.rend()) schedule(kitchenSanitationJob,last->close+7);
+        if(day>=openings[3] && plan.shop && roll%3!=0 && prison_.wallet>80) schedule(inventoryAuditJob,plan.shop.open+24);
+        if(day>=openings[4] && (roll>>12)%3==0 && prison_.wallet>110) schedule(equipmentCalibrationJob,860);
+        if(day>=openings[5] && (roll>>21)%4==0 && prison_.wallet>150) schedule(ledgerReconciliationJob,1115);
+        for(int j=10;j<facilityJobs;++j) if(day<2+(j-10)/2) plan.work[j]={};
+    }
     return plan;
 }
 std::string_view Game::assignmentReason(int job,const NoticeDay& plan) const {
+    if(job>=originalServiceJobs) {
+        constexpr std::array duties{
+            "Fit shelves, storage rails and paid cell orders. Check each fitting before sign-off.",
+            "Wipe the counter and clear the shop aisle after trade closes.",
+            "Wash the serving area and check the equipment after the last meal.",
+            "Recount stock, compare inventory slips, and mark discrepancies before sign-off.",
+            "Run reference checks and correct settings before releasing the equipment.",
+            "Match receipts to the accounts and identify any unpaid or duplicate entries."
+        };
+        return duties.at(job-originalServiceJobs);
+    }
     if(job==8 && plan.renovation>=0) return "Renovate the marked passage. Finish the repair assignment to receive the amended floor plan.";
     if(job==laundryJob) return "Collect the bags, run the loads, and return clean clothes to the cells.";
     if(job==kitchenJob) return "Prepare the day's meal service. Finishing a shift can earn a packed soup.";
@@ -154,6 +195,7 @@ std::string_view Game::workDuty(int job,const NoticeDay& plan) const {
 }
 std::string_view Game::assignmentTitle(int job,const NoticeDay& plan) const {
     const auto action=jobAt(job);
+    if(job>=originalServiceJobs) return extraTitles.at(job-originalServiceJobs);
     if(refinedServices() && action==A::Canteen) return "Stock the canteen";
     if(action==A::Repair && plan.renovation>=0) return "Passage renovation";
     if(action==A::Repair && plan.shower && plan.work[job].end<plan.shower.open) return "Service shower stalls";
@@ -202,6 +244,15 @@ void Game::postWorkDesk(Tick day) {
     service_.next={};
     auto& desk=service_.next;
     auto plan=dailyPlan(day);
+    if(storageEnabled()) for(int id=0;id<inmateCount;++id) {
+        auto& person=prison_.people[id];
+        if(!person.alive() || person.penalty || storage_.residentOrders[id] || storage_.residentFittings[id]>=3) continue;
+        const int price=8+storage_.residentFittings[id]*5;
+        if(person.earnings>=price+3 && person.mood<6600 &&
+            (seed_+unsigned(day)*17+unsigned(id)*13)%100<16) {
+            person.earnings-=price;prison_.wallet+=price;storage_.residentOrders[id]=1;
+        }
+    }
     desk.day=day;desk.plan=arrangeServices(day,std::move(plan),true);
     if(registrationRounds() && prison_.lockdown && prison_.plan.kind==0) desk.plan.work.fill({});
     desk.opensAt=tick_;
@@ -243,7 +294,7 @@ std::string Game::workApplicationBarrier(int job,ApplyMode mode) const {
     if(crew.eliApplied) return "Your form is already with the duty desk.";
     if((dailyFormLimits_ || refinedServices()) && filedForms()>=formAllowance()) return "Eli has used all the applications allowed for this rota.";
     if(mode==ApplyMode::Payment && credits_<5 && service_.priorityChits==0) return "Five credits or a priority chit are required to make that offer.";
-    if(!licensed(jobAt(job))) return activityAccess(jobAt(job));
+    if(job<originalServiceJobs && !licensed(jobAt(job))) return activityAccess(jobAt(job));
     return {};
 }
 void Game::applyForWork(int job,ApplyMode mode) {
@@ -261,7 +312,10 @@ void Game::decideApplications() {
     desk.decided=true;
     std::array<int,serviceJobs> order{};
     std::iota(order.begin(),order.end(),0);
-    std::stable_sort(order.begin(),order.end(),[&](int a,int b){return desk.plan.work[a].start<desk.plan.work[b].start;});
+    std::stable_sort(order.begin(),order.end(),[&](int a,int b){
+        if(storageEnabled() && essentialAssignment(a,desk.plan)!=essentialAssignment(b,desk.plan)) return essentialAssignment(a,desk.plan);
+        return desk.plan.work[a].start<desk.plan.work[b].start;
+    });
     for(int job:order) {
         auto& crew=desk.crews[job];
         if(!crew.seats) continue;
@@ -283,10 +337,14 @@ void Game::decideApplications() {
         };
         std::vector<std::pair<int,int>> pool;
         for(int id=0;id<inmateCount;++id)
-            if(crew.applicants[id] && prison_.people[id].alive() && !prison_.people[id].penalty && !overlaps(id))
+            if(crew.applicants[id] && prison_.people[id].alive() && !prison_.people[id].penalty && !overlaps(id) &&
+                (!laterAssignment(job) || (service_.training[id][skillGroup].skill>=targetSkill[job]-260 &&
+                    service_.training[id][skillGroup].experience>=390)))
                 pool.emplace_back(merit(id),id);
         bool possibleBuy=false;
-        if(crew.eliApplied && !overlaps(applicantId)) {
+        if(crew.eliApplied && !overlaps(applicantId) &&
+            (!laterAssignment(job) || (service_.training[applicantId][skillGroup].skill>=targetSkill[job]-260 &&
+                service_.training[applicantId][skillGroup].experience>=390))) {
             const auto method=crew.method;
             if(!hostile || method==ApplyMode::Standard) {
                 possibleBuy=method==ApplyMode::Payment && officer>=0 && !refusesPayment(officer) && (credits_>=5 || service_.priorityChits);
@@ -380,9 +438,10 @@ void Game::beginBookedService(int job,int end) {
     if(task_.request.id) cutTask();
     if(pending_) {log(Kind::Interrupted,*pending_,1);pending_.reset();}
     const Request r{task,++serial_};log(Kind::Requested,r);accept(r);
+    if(storageEnabled()) {storage_.activeAssignment=job;shift_.assignment=job;}
     const auto shower=service_.today.plan.shower;
-    shift_.showerMaintenance=task==A::Repair && service_.today.plan.renovation<0 && shower && end<shower.open;
-    shift_.canteenStock=refinedServices() && task==A::Canteen;
+    shift_.showerMaintenance=job==jobIndex(A::Repair) && service_.today.plan.renovation<0 && shower && end<shower.open;
+    shift_.canteenStock=refinedServices() && job==jobIndex(A::Canteen);
     const auto clockEnd=(calendarDay()*1440+end-480)*minuteSteps();
     task_.duration=std::max<Tick>(minuteSteps(),clockEnd-tick_-2*shiftTravelSteps);
     speak("scene","shift_depart","any","Eli",true);
@@ -430,16 +489,37 @@ void Game::coverShift(int job,int minute) {
         const bool done=serviceRandom(100)<unsigned(std::clamp(chance,24,98));
         if(done) {skill.experience+=67;skill.skill=std::min(1500,skill.skill+43);++finished;}
         else skill.skill=std::max(0,skill.skill-23);
-        const int pay=std::min(prison_.wallet,done ? jobInfo(jobAt(job)).rate*2 : 1);
+        const int pay=std::min(prison_.wallet,done ? assignmentRate(job)*2 : 1);
         prison_.wallet-=pay;p.earnings=std::min(100,p.earnings+pay);
         p.rest=std::max(0,p.rest-950);p.hunger=std::max(0,p.hunger-600);
     }
-    if(finished==0 && !(crew.eliWorked || (crew.eli && shift_.job==jobAt(job) && shift_.round==3))) {
-        const int cost=10+jobInfo(jobAt(job)).rate;
+    const bool provided=finished>0 || crew.eliWorked || (crew.eli && activeWorkAssignment()==job && shift_.round==3);
+    if(!storageEnabled()) {
+        if(!provided) {
+            const int cost=10+jobInfo(jobAt(job)).rate;
+            prison_.wallet=std::max(0,prison_.wallet-cost);
+            log(Kind::WorkCovered,{jobAt(job),0},cost);
+        }
+    } else if(!provided) {
+        const bool staffingGap=seatsUsed(crew)==0 ||
+            (crew.residents.none() && crew.eli && activeWorkAssignment()!=job);
+        const bool officerAvailable=std::any_of(communityState_.contacts.begin()+inmateCount,
+            communityState_.contacts.end(),[](const auto& officer){return officer.onRoster;});
+        if(!essentialAssignment(job,service_.today.plan) || !staffingGap || !officerAvailable) {
+            if(job==laundryJob) for(auto& cloth:service_.wardrobe)
+                if(cloth.state==GS::InWash) cloth.state=GS::Queued;
+            if(job==wasteJob) {
+                for(unsigned i=0;i<service_.bin.size();++i) {service_.bin[i]+=service_.inTransit[i];service_.inTransit[i]=0;}
+                service_.binAway=false;
+            }
+            return;
+        }
+        const int cost=16+assignmentRate(job)*4;
         prison_.wallet=std::max(0,prison_.wallet-cost);
         log(Kind::WorkCovered,{jobAt(job),0},cost);
     }
-    if(refinedServices() && jobAt(job)==A::Canteen) {
+    if(job==installationJob) finishInstallations();
+    if(refinedServices() && job==jobIndex(A::Canteen)) {
         for(int id=0;id<foodCount;++id) prison_.foodStock[id]=std::min(250,prison_.foodStock[id]+(id<26 ? 10 : 5));
         service_.prepMeals+=3+finished;
         log(Kind::ServicePerk,{A::Canteen,0},0);
@@ -472,12 +552,13 @@ void Game::coverShift(int job,int minute) {
 }
 void Game::settleServiceWork(Action job,bool completed) {
     if(!operations_ || !isJob(job)) return;
-    const int i=jobIndex(job);
+    const int i=storageEnabled() ? activeWorkAssignment() : jobIndex(job);
     auto& record=service_.training[applicantId][int(families[i])];
     if(completed) {
         record.experience+=105;
         record.skill=std::min(1700,record.skill+85);
         service_.today.crews[i].eliWorked=true;
+        if(i==installationJob) finishInstallations();
         if(i==8 && service_.today.plan.renovation>=0) renovateDistrict(service_.today.plan.renovation,true);
         if(i==kitchenJob) {
             const int dish=13+int(serviceRandom(7));
@@ -521,7 +602,8 @@ void Game::updateServices(int minute) {
             }
             const auto forms=std::count_if(desk.crews.begin(),desk.crews.end(),[&](const AssignedCrew& f){return f.applicants[id];});
             if(forms>=(limited ? allowance : 2+(id%4==0))) continue;
-            const int interest=(j<3 || j>=12 ? 63 : 41)+(crew.officialBriefing[id] ? 12 : 0);
+            const int interest=(j<3 || j>=12 ? 63 : 41)+(crew.officialBriefing[id] ? 12 : 0)+
+                (storageEnabled() && j==installationJob ? 17 : 0);
             if(serviceRandom(100)<unsigned(interest)) crew.applicants.set(id);
         }
     }
@@ -924,7 +1006,7 @@ ActorMovement Game::actorMovement(int id,float alpha) const {
 std::vector<int> Game::crewOnSite() const {
     std::vector<int> crew;
     if(!operations_ || !atWork()) return crew;
-    const int j=jobIndex(shift_.job);
+    const int j=activeWorkAssignment();
     if(j<0) return crew;
     const auto& staff=service_.today.crews[j];
     for(int id=0;id<inmateCount;++id) if(staff.residents[id] && prison_.people[id].alive() && !prison_.people[id].penalty)

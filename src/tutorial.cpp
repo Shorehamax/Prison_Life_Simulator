@@ -37,7 +37,7 @@ constexpr std::array beats{
         "Even my free time has office hours.",color(0xb4cbca),color(0xe2dfbd)},
     Beat{"Queue, eat, repeat",
         "At the canteen, choose to join the line. A menu opens when it's your turn, provided the other residents haven't eaten through the stock.",
-        "Pick a meal, soup and dessert from what's left, then choose a table. You can buy takeaway while the counter is still open.",
+        "Pick a meal, soup and dessert, then choose a table. When buying takeaway, send it to the locker or carry it yourself.",
         "If it looks like soup, pick a spoon.",color(0xe3b681),color(0xf5d9ae)},
     Beat{"Get to know people",
         "Start a conversation from a person's dot, then choose what to talk about. You can chat, trade, ask for a tip or arrange a private meeting.",
@@ -52,8 +52,8 @@ constexpr std::array beats{
         "You earn credits for the work accepted. Finishing builds experience. Leaving early can hurt trust and future applications. Use the door for urgent care.",
         "The box isn't qualified to supervise me. Yet.",color(0xe7b490),color(0xe9d2a8)},
     Beat{"Make your credits count",
-        "Shop during opening hours. Buy food, toiletries, clothes or cell upgrades. Better fittings can unlock new activities as the sentence goes on.",
-        "Store purchases in the locker. Change out of dirty clothes before sending them to laundry, and use the bin to keep the cell tidy.",
+        "At the shop, choose to carry your purchase or have it delivered. Upgrades wait for an installation crew to fit them.",
+        "Open Move items in your locker to drag items between storage and inventory. Hold Shift to move a stack. Both have a weight limit.",
         "I'd like a lamp and whatever dignity is on sale.",color(0xa9c9bb),color(0xe5d2ad)},
     Beat{"Take the hints seriously",
         "Listen to Eli's dialogue. The infirmary handles routine checks. The door's emergency call is for urgent problems, even during work.",
@@ -64,16 +64,16 @@ constexpr std::array beats{
         "Ask someone about a group bid. Show your kit or hear their offer. Courage, trust and a looming execution date all matter.",
         "Management calls this 'discouraging initiative.'",color(0xb7b5c2),color(0xd8c8bf)},
     Beat{"Read the gallery signs",
-        "Hold an arrow or WASD to walk. Release to stop. Patrols keep moving. During posted common or shop hours, visitors may explore the matching gallery with traps off.",
-        "The vault is always restricted. Taking stock or attacking a patrol can cost you a pass and a disciplinary ruling. Pin the chart. Ask people for sketches, free or paid.",
+        "Move with WASD or arrows. Hold Shift to run with your crew. Scroll the crew row below Eli to see more teammates. A green sign means the gallery is open to visitors.",
+        "Amber means closing soon. Red means you are in restricted space. Use Help for the rules. Pin the chart or ask someone for sketches to keep what you have learned.",
         "My pass says visitor. My pockets have no such permit.",color(0x9fc6bb),color(0xe3ce9b)},
     Beat{"Take your turn",
-        "The gym shares common-area hours. Join a station and wait your turn, or buy equipment for your cell. Training builds strength and unlocks new moves.",
+        "The gym shares common-area hours. Wait for a station or buy equipment for your cell. Training improves strength, stamina, recovery and what Eli can carry.",
         "Fights in the wing use rounds. In a gallery the patrol clock keeps running, even while you brace. Surrender ends the encounter and brings Eli back to face a ruling.",
         "My training partner is gravity. Undefeated.",color(0xe7b785),color(0xf1d8a8)},
     Beat{"Call the crew",
         "Draft the guest list, jobs and cuts at your locker. Whistle from Eli's dot or find each teammate in person. An absent name still needs a briefing.",
-        "The team ledger opens once a day. Divide the haul on your return, or close the slip and finish later at the locker. Your crew remembers the promised shares.",
+        "Pack provisions and tools from Eli's dot. Each person has a carrying limit. Divide what the crew brings home, or close the slip and finish later at the locker.",
         "Minutes of the meeting: nobody agreed to take minutes.",color(0xbbc8ad),color(0xe4d0a9)},
     Beat{"Make your own plan",
         "Right-drag to look around. Scroll to zoom. Use Space to pause and the speed controls to move time along. F8 toggles music. Save or load from Session.",
@@ -395,6 +395,111 @@ void Interface::portrait(float x,float ground,float scale,int actor,bool speakin
     art.cast(0,0,1,who,{.reach=reach,.lift=speaking ? .34f : .15f,.lean=lean,.left=actor>=0,.talking=speaking,.expression=expression});
 }
 
+void Interface::galleryTelevision(const Game& game,const Screen& ui,Rect b,int actor) {
+    const auto& map=game.plan();
+    const auto& motion=game.field().clock.motion;
+    const auto& body=actor<0 ? motion.eli : motion.crew[actor];
+    const bool alarm=game.field().noticed;
+    const bool open=game.lawfulSurvey();
+    const bool stopped=actor<0 ? game.encounters().duel>=0 : map.members[actor].state==Caught;
+    const bool safe=actor>=0 && map.members[actor].state==Clear;
+    const float elapsed=ui.reduced ? 0.f : uiSeconds_;
+    const float pulse=ui.reduced ? .6f : .5f+.5f*std::sin(elapsed*5+actor*.3f);
+    const bool moving=body.x!=body.previousX || body.y!=body.previousY;
+    const float direction=body.x<body.previousX ? -1.f : 1.f;
+    const bool crew=actor>=0;
+    const Rect glass=crew ? Rect{b.x+2,b.y+2,b.w-4,b.h-25} : Rect{b.x+8,b.y+8,b.w-16,b.h-37};
+    if(crew) illustratedCard(b,color(0x485b54),5);
+    else {
+        illustratedCard(b,color(0xa36a4e),10);
+        round({b.x+4,b.y+4,b.w-8,b.h-7},8,color(0xcb9567));
+        round({glass.x-2,glass.y-2,glass.w+4,glass.h+4},8,color(0x242e29));
+    }
+    round(glass,crew ? 3 : 6,alarm ? color(0x73524c) : open ? color(0x759b87) : color(0x586e70));
+    const float sway=(body.x+body.y)/(float(galleryUnit)*3);
+    for(int i=0;i<4;++i) {
+        const float pole=glass.x+11+i*(glass.w-17)/4+std::sin(sway+i)*4;
+        rect({pole,glass.y+6,crew ? 2.f : 4.f,glass.h-12},alarm ? color(0xcf7970,.46f+.23f*pulse) : color(0xb4d3ae,.34f));
+        if(!crew) rule(pole+4,glass.y+glass.h-10,7,color(0x334f47,.48f));
+    }
+    const float lower=glass.y+glass.h;
+    const auto lamp=alarm ? color(0xfb9a72,.40f+.28f*pulse) : color(0xdce6b5,.56f);
+    const float vanishing=glass.x+glass.w*.54f;
+    rule(glass.x+5,glass.y+glass.h*.65f,glass.w-10,color(0x203a34,.48f));
+    polygon({{glass.x+5,lower-3},{vanishing,glass.y+glass.h*.61f},{glass.x+glass.w-4,lower-3}},color(0x273b37,.29f));
+    const float lightX=glass.x+glass.w*.19f;
+    round({lightX-5,glass.y+8,10,4},2,lamp);
+    polygon({{lightX-5,glass.y+10},{lightX+5,glass.y+10},{lightX+20,lower-3},{lightX-19,lower-3}},color(0xffe8b7,.12f));
+    const float tight=crew ? .32f : .69f;
+    const float phase=body.running ? 13.f : 8.f;
+    const float bob=moving && !ui.reduced ? std::sin(elapsed*phase)*2.3f : 0.f;
+    const float portraitX=glass.x+glass.w*(crew ? .50f : .36f)+bob*direction;
+    TutorialArt art(*this,portraitX,lower+(crew ? 26.f : 31.f+tight*20),1.f,elapsed+actor*.13f,ui.reduced);
+    Cast who=actor<0 ? eli : actor%2 ? noa : vic;
+    auto fabric=[](float r,float g,float b){return Ink{std::sqrt(r),std::sqrt(g),std::sqrt(b),1};};
+    if(actor>=0) {
+        who.skin=std::array{fabric(.45f,.25f,.16f),fabric(.26f,.152f,.099f),fabric(.57f,.342f,.22f),
+            fabric(.39f,.20f,.129f),fabric(.49f,.30f,.20f)}[actor%5];
+        who.shirt=std::array{fabric(.116f,.231f,.29f),fabric(.20f,.33f,.28f),fabric(.32f,.151f,.069f),fabric(.19f,.235f,.232f)}[actor%4];
+        who.glasses=actor%5==1;who.beard=actor%4==2;
+        if(const auto* stock=game.personalGifts(actor)) for(int id=0;id<garmentCount;++id)
+            if(garments[id].kind==GarmentKind::Top && stock->clothes[id].state==GarmentState::InLocker) {
+                const auto& c=garments[id].colour;
+                who.shirt=fabric(c[0],c[1],c[2]);
+            }
+    } else if(int id=game.wornGarment(0);id>=0 && id<garmentCount) {
+        const auto& c=garments[id].colour;
+        who.shirt=fabric(c[0],c[1],c[2]);
+    }
+    const auto begin=vertices_->size();
+    const float expression=stopped ? -.95f : body.winded ? -.63f : alarm ? -.34f : open || safe ? .53f : .1f;
+    art.cast(0,0,tight,who,{.reach=body.running ? .37f : stopped ? .10f : .16f,
+        .lift=moving ? .32f+bob*.05f : .23f,.stride=moving ? .55f : 0.f,
+        .lean=body.running ? .8f : stopped ? -.26f : body.winded ? .4f : .10f,
+        .left=direction<0,.talking=body.winded || stopped,.expression=expression});
+    for(auto i=begin;i<vertices_->size();++i) {
+        auto& v=(*vertices_)[i];
+        v.x=std::clamp(v.x,(glass.x+1)*scale_,(glass.x+glass.w-1)*scale_);
+        v.y=std::clamp(v.y,(glass.y+1)*scale_,(lower-1)*scale_);
+    }
+    if(!ui.reduced && !crew) {
+        for(float y=glass.y+4;y<lower-2;y+=4) rule(glass.x+4,y,glass.w-8,color(0x17201f,.15f));
+        rect({glass.x+4,glass.y+3+std::fmod(elapsed*21,glass.h-9),glass.w-8,2},color(0xd4e9c8,.20f));
+    }
+    const float statusX=glass.x+glass.w*.57f;
+    const std::string_view status=stopped ? (actor<0 ? "Stopped by patrol" : "Detained") : safe ? "At the exit" :
+        body.winded ? "Out of breath" : body.running ? "Running" : moving ? "Moving" : alarm ? "On alert" : "Taking stock";
+    const auto colour=stopped || alarm ? color(0xffaa81) : color(0xe1efc4);
+    if(crew) {
+        const auto shortLabel=[&](std::string words,float y,float size,Ink shade) {
+            const float available=b.w-10;
+            if(measure(words,size,1)>available) {
+                do {words.pop_back();} while(!words.empty() && measure(words+"...",size,1)>available);
+                words+="...";
+            }
+            label(b.x+5,y,words,size,shade,1);
+        };
+        if(actor==map.leader) {
+            round({glass.x+4,glass.y+3,24,11},2,color(0x253a34));
+            label(glass.x+7,glass.y+11,"Lead",8,color(0xffe2a7),1);
+        }
+        shortLabel(game.personName(actor),b.y+b.h-13,10,color(0xf6ddb6));
+        shortLabel(std::string(status),b.y+b.h-3,9,colour);
+        return;
+    }
+    const float size=12.f;
+    point(statusX+4,glass.y+16,3,colour);
+    float baseline=glass.y+33;
+    for(const auto& text:wrap(status,size,glass.w*.40f,2)) {
+        label(statusX,baseline,text,size,colour,1);
+        baseline+=size+2;
+    }
+    round({b.x+8,b.y+b.h-25,b.w-16,18},4,color(0x342f2c));
+    std::string name=actor<0 ? "Eli Mercer" : game.personName(actor)+(actor==map.leader ? " / Lead" : "");
+    label(b.x+13,b.y+b.h-12,name,10,color(0xf6ddb6),1);
+    point(b.x+b.w-16,b.y+b.h-16,2.7f,colour);
+}
+
 void TutorialArt::vignette(int chapter,float t) {
     const auto stepping=[&](float start,float end) {
         return ease(t,start,start+.6f)*(1-ease(t,end-.8f,end));
@@ -632,16 +737,22 @@ void TutorialArt::vignette(int chapter,float t) {
             round(185+i*63,201+(i%2)*55,14,75,4,denim);
             disc(222+i*61,316-(i%2)*34,6,amber);
         }
-        const bool visiting=t<7;
-        card(209,182,227,24,5,visiting ? mint : peach);
-        center(322,197,visiting ? "PUBLIC HOURS / PASS OPEN" : "CLOSED / PATROL ACTIVE",10,ink);
+        const int access=t<5 ? 0 : t<9 ? 1 : 2;
+        card(209,182,227,24,5,std::array{mint,amber,peach}[access]);
+        center(322,197,std::array{"PUBLIC HOURS / PASS OPEN","CLOSING SOON","CLOSED / PATROL ACTIVE"}[access],10,ink);
         const float phase=ease(t,.4f,12);
         disc(193+411*phase,318-22*std::sin(phase*pi*3),13,ink);
         disc(193+411*phase,317-22*std::sin(phase*pi*3),10,peach);
         disc(505+65*wave(.9f),232,13,brick);
         round(493+65*wave(.9f),220,24,5,2,ink);
         card(597,277,42,57,5,mint);center(618,311,"X",20);
-        cast(740,416,.80f,eli,{.reach=.5f,.left=true});
+        const bool running=t>=6.f && t<10.f;
+        cast(740,416,.80f,eli,{.reach=running ? .38f : .18f,.lift=.35f,.stride=running ? .95f : .25f,.left=true});
+        card(669,190,143,52,8,oak);card(677,196,128,34,5,teal);
+        center(740,212,running ? "SPRINT" : "RECOVER",11,cream);
+        round(686,221,105,3,2,shade);
+        const float reserve=t<6 ? 1.f : t<10 ? 1-.18f*(t-6) : std::min(1.f,.28f+(t-10)*.22f);
+        round(686,221,105*reserve,3,2,amber);
         break;
     }
     case 12: {
@@ -670,6 +781,14 @@ void TutorialArt::vignette(int chapter,float t) {
         const float slide=ease(t,2,7);
         disc(201+272*slide,329-18*std::sin(slide*pi),9,denim);
         cast(722,416,.9f,vic,{.reach=.30f+.32f*wave(1.5f),.left=true,.talking=true});
+        if(t>8.f) {
+            const float y=209+25*(1-ease(t,8,8.5f));
+            card(635,y,166,58,10,teal);
+            card(648,y+12,22,29,4,oak);
+            path({{651,y+12},{654,y+7},{663,y+7},{667,y+12}},2,ink);
+            text(682,y+23,"FIELD PACK",11,cream);
+            text(682,y+41,"Check the weight",10,cream);
+        }
         break;
     }
     case 14: {

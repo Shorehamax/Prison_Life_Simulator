@@ -74,21 +74,32 @@ void Game::enterField() {
     e.maze=true;e.lastBeat=tick_;e.turn=e.seals=0;e.shields=1+escapeKit(escapeRoute_);e.guardIndex=-1;
     generateOperation();
     subtitle_={"","Eli","I ought to put this first turn on paper.",tick_+180};
-    e.line="The chalk arch is home. Sketch what you see and bring any finds back through it.";
+    e.line=f.clock.motion.enabled ? "The entry arch stays marked on the chart." :
+        "The chalk arch is home. Sketch what you see and bring any finds back through it.";
 }
 void Game::observeField() {
     if(!field_.enabled || field_.noticed) return;
     field_.noticed=true;++field_.heat;
 }
-void Game::mapDiscovery(int cell) {
+void Game::mapDiscovery(int cell,int carrier) {
     auto& p=plan_;auto& f=field_;auto& e=encounters_;
     auto& map=f.maps[p.kind];char tile=p.tiles[cell];
     if(tile>='a' && tile<='a'+cashFind && !map.spent[cell]) {
         int item=tile-'a',amount=item==cashFind ? 3 : 1;
-        if(trading_ && item>=4 && item<cashFind)
-            f.haulCondition.pieces[item-4].push_back(draw(seed_^unsigned(cell)*97u^unsigned(p.kind)*719u)%3);
+        const auto grade=draw(seed_^unsigned(cell)*97u^unsigned(p.kind)*719u)%3;
+        if(f.clock.motion.enabled) {
+            auto& body=carrier==eliSlot ? f.clock.motion.eli : f.clock.motion.crew[carrier];
+            const std::string name=carrier==eliSlot ? "Eli" : personName(carrier);
+            if(packWeight(carrier)+findWeight[item]*amount>packCapacity(carrier)) {
+                e.line=name+" left "+findNames[item]+" behind. The pack is too heavy.";
+                return;
+            }
+            body.pack.finds[item]+=amount;
+            if(trading_ && item>=4 && item<cashFind) body.pack.condition.pieces[item-4].push_back(grade);
+            e.line=name+" packed "+findNames[item]+".";
+        } else e.line="Packed "+std::string(findNames[item])+". Bring the satchel back to keep it.";
+        if(trading_ && item>=4 && item<cashFind) f.haulCondition.pieces[item-4].push_back(grade);
         map.spent[cell]=1;p.tiles[cell]='.';f.haul[item]+=amount;
-        e.line="Packed "+std::string(findNames[item])+". Bring the satchel back to keep it.";
     } else if(tile=='L') e.line="A lantern mural. This wing is easy to recognise on paper.";
     else if(tile=='P') e.line="A painted postbox. Eli sketches its crooked outline.";
     else if(tile=='B') e.line="The blue bench sits underneath the old wing clock.";
@@ -161,9 +172,18 @@ int Game::shareWeight() const {
 void Game::giveShare(int id,int item,int count) {
     auto& f=field_;if(count<=0 || f.haul[item]<count) return;
     if(id==teamSlot) {
+        if(storageEnabled() && item!=cashFind &&
+            storageWeight(StorageSite::Team)+findWeight[item]*count>storageCapacity(StorageSite::Team)) {
+            f.said="The team locker has no room. The item stays on the settlement slip.";
+            return;
+        }
         if(item==cashFind) f.fund+=count;else if(item<4) plan_.shared[item]+=count;else f.reserve[item-4]+=count;
     } else if(id==eliSlot) {
         if(item==cashFind) credits_+=count;
+        else if(storageEnabled() && storageWeight(StorageSite::Cell)+findWeight[item]*count>storageCapacity(StorageSite::Cell)) {
+            f.said="Eli's locker has no room. The item stays on the settlement slip.";
+            return;
+        }
         else if(item<4) {if(personalStock(findGoods[item])+count>personalLimit(findGoods[item])) {giveShare(teamSlot,item,count);return;}changePersonalGood(findGoods[item],count);}
         else f.collectibles[item-4]+=count;
     } else {
@@ -218,26 +238,49 @@ void Game::honorShares() {
             if(shortfall>margin) {best=id;margin=shortfall;}
         }
         int before=best==teamSlot ? 0 : f.members[best].earned;
+        const int remaining=f.haul[n];
         giveShare(best,n,1);
+        if(storageEnabled() && f.haul[n]==remaining) {
+            if(best!=teamSlot) giveShare(teamSlot,n,1);
+            if(f.haul[n]==remaining && best!=eliSlot) giveShare(eliSlot,n,1);
+            if(f.haul[n]==remaining) break;
+        }
         if(best==teamSlot || f.members[best].earned==before) reservePaid+=findValues[n];
     }
-    finishShares();
+    if(!storageEnabled() || std::ranges::all_of(f.haul,[](int n){return n==0;})) finishShares();
 }
 void Game::concludeField(bool clear) {
     auto& f=field_;auto& p=plan_;auto& e=encounters_;
     if(!clear) {endMaze(true);return;}
     if(f.survey) {
         for(int id:teamRoster()) if(id!=eliSlot && p.members[id].state==0 && (lawfulSurvey() || p.members[id].cell==p.width+1)) p.members[id].state=1;
-    } else {
-        if(p.kind==2) {int n=std::min(prison_.wallet,18+planRoll(24));prison_.wallet-=n;f.haul[cashFind]+=n;}
+    }
+    if(!f.survey) {
+        if(p.kind==2) {
+            const int offered=std::min(prison_.wallet,18+planRoll(24));
+            int taken=offered;
+            if(f.clock.motion.enabled) {
+                taken=0;
+                while(taken<offered && addGalleryReward(cashFind)) ++taken;
+            } else f.haul[cashFind]+=taken;
+            prison_.wallet-=taken;
+        }
         if(p.kind==1) {
-            for(int n=0;n<5 && prison_.foodStock[26]>0;++n) {--prison_.foodStock[26];++f.haul[0];}
-            if(prison_.materials[int(Supply::Thread)]>0) {--prison_.materials[int(Supply::Thread)];++f.haul[1];}
+            for(int n=0;n<5 && prison_.foodStock[26]>0;++n) {
+                if(f.clock.motion.enabled && !addGalleryReward(0)) break;
+                --prison_.foodStock[26];
+                if(!f.clock.motion.enabled) ++f.haul[0];
+            }
+            if(prison_.materials[int(Supply::Thread)]>0 && (!f.clock.motion.enabled || addGalleryReward(1))) {
+                --prison_.materials[int(Supply::Thread)];
+                if(!f.clock.motion.enabled) ++f.haul[1];
+            }
         }
         nextEscape_=tick_+1440*minuteSteps();
     }
     if(f.clock.enabled) patrolRuling();
-    settleCrew(true);p.live=false;e.maze=false;escapeRoute_=-1;escapeDecision_=-1;
+    settleCrew(true);
+    p.live=false;e.maze=false;escapeRoute_=-1;escapeDecision_=-1;
     if(f.survey) p.kind=f.kindBefore;
     f.survey=false;f.totalValue=std::inner_product(f.haul.begin(),f.haul.end(),findValues.begin(),0);
     f.payout=f.totalValue>0;
@@ -275,6 +318,17 @@ void Game::fieldAction(int code) {
         if(f.clock.enabled || p.live) return;
         record();f.clock.enabled=true;for(int k=0;k<3;++k) prepareDistrict(k);return;
     }
+    if(action==F::FreeMotion) {
+        if(code!=fieldCode(F::FreeMotion) || !f.clock.enabled || f.clock.motion.enabled || p.live) return;
+        record();f.clock.motion.enabled=true;
+        f.clock.motion.endurance=std::min(30,e.strength/2);
+        f.clock.motion.recovery=std::min(30,e.strength/3);
+        return;
+    }
+    if(action==F::Provision || action==F::EatRation || action==F::DiscardFind || action==F::PackTool) {
+        fieldSupplies(action,id,item);
+        return;
+    }
     if(action==F::Sketch) {
         if(!f.clock.enabled || item>=6 || !briefable(id) || (item>=3 && credits_<3)) return;
         record();auto reply=shareSketch(id,item%3,item>=3);say(reply);tellContact(id,reply);return;
@@ -284,12 +338,21 @@ void Game::fieldAction(int code) {
         const char tile=mazeTile(e.cell);
         if(action==F::Gather) {
             if(tile<'a' || tile>'a'+cashFind) return;
-            record();f.clock.offence=true;observeField();mapDiscovery(e.cell);
-            e.line+=" The gallery pass does not cover taking property.";return;
+            if(f.clock.motion.enabled && packWeight(eliSlot)+findWeight[tile-'a']*(tile=='a'+cashFind ? 3 : 1)>packCapacity(eliSlot)) {
+                e.line="There is no room for this find in Eli's pack.";
+                return;
+            }
+            const bool publicPass=lawfulSurvey();
+            record();
+            if(!f.clock.motion.enabled || publicPass) {f.clock.offence=true;observeField();}
+            mapDiscovery(e.cell);
+            if(!f.clock.motion.enabled || publicPass) e.line+=" The gallery pass does not cover taking property.";
+            return;
         }
         for(int i=0;i<int(e.guards.size());++i) {
             auto& guard=e.guards[i];if(guard.actor<0 || guard.waiting || std::abs(e.cell%p.width-guard.cell%p.width)+std::abs(e.cell/p.width-guard.cell/p.width)>1) continue;
             record();f.clock.offence=true;f.clock.reported=true;observeField();startSocialDuel(guard.actor);e.guardIndex=i;
+            if(f.clock.motion.enabled) stopGallery();
             f.clock.opponentAt=tick_+48;f.clock.strikeAt=tick_;e.line="The patrol has filed an incident report.";return;
         }
         return;
@@ -428,6 +491,10 @@ void Game::fieldAction(int code) {
         int n=cash ? item : 1;
         auto& purse=cash ? credits_ : f.collectibles[item];auto& shared=cash ? f.fund : f.reserve[item];
         if((withdraw ? shared : purse)<n) return;
+        if(storageEnabled() && !cash && !canStow(withdraw ? StorageSite::Cell : StorageSite::Team,
+                storageId(StorageKind::Find,item))) {
+            record();say("The destination has no space for that keepsake.");return;
+        }
         record();
         if(withdraw && p.leader>=0 && planRoll(100)>std::clamp(48+communityState_.contacts[p.leader].regard/2,10,95)) {say("The leader wants that kept in reserve.");return;}
         if(!cash && trading_) {

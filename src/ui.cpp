@@ -74,11 +74,17 @@ float Interface::label(float x,float y,std::string_view words,float size,Ink col
         const auto& g=faces_[face][c-32];
         if(g.w && g.h) {
             const float l=x+g.left*ratio,r=l+g.w*ratio,t=y+g.top*ratio,b=t+g.h*ratio;
-            const float u0=static_cast<float>(g.x)/atlasWidth_,u1=static_cast<float>(g.x+g.w)/atlasWidth_;
-            const float v0=static_cast<float>(g.y)/atlasHeight_,v1=static_cast<float>(g.y+g.h)/atlasHeight_;
-            const UiVertex points[]={{l*scale_,t*scale_,u0,v0,color},{r*scale_,t*scale_,u1,v0,color},
-                {r*scale_,b*scale_,u1,v1,color},{l*scale_,b*scale_,u0,v1,color}};
-            for(int i:{0,1,2,0,2,3}) vertices_->push_back(points[i]);
+            const float left=textClip_ ? std::max(l,textClip_->x) : l;
+            const float right=textClip_ ? std::min(r,textClip_->x+textClip_->w) : r;
+            const float top=textClip_ ? std::max(t,textClip_->y) : t;
+            const float bottom=textClip_ ? std::min(b,textClip_->y+textClip_->h) : b;
+            if(right>left && bottom>top) {
+                const auto u=[&](float edge) {return (g.x+(edge-l)/ratio)/atlasWidth_;};
+                const auto v=[&](float edge) {return (g.y+(edge-t)/ratio)/atlasHeight_;};
+                const UiVertex points[]={{left*scale_,top*scale_,u(left),v(top),color},{right*scale_,top*scale_,u(right),v(top),color},
+                    {right*scale_,bottom*scale_,u(right),v(bottom),color},{left*scale_,bottom*scale_,u(left),v(bottom),color}};
+                for(int i:{0,1,2,0,2,3}) vertices_->push_back(points[i]);
+            }
         }
         x+=g.advance*ratio;
     }
@@ -289,14 +295,19 @@ void Interface::shop(const Game& g,const Screen& ui,Rect r) {
         label(x,y+25,"RESIDENT COUNTER",10,faded,1);
         label(x,y+56,g.communal() ? "Prison shop" : "Canteen",31,dark,2);
     }
-    const auto funds=std::to_string(g.credits())+" cr";
-    label(x+w-measure(funds,16,1),y+52,funds,16,evergreen,1);
+    if(ui.legacyControls || !g.operations()) {
+        const auto funds=std::to_string(g.credits())+" cr";
+        label(x+w-measure(funds,16,1),y+52,funds,16,evergreen,1);
+    }
     constexpr std::array tabs{"Property","Supplies","Upgrades","Permits","Shifts","Counter"};
     const float width=(w-10)/3.f;
     for(int i=0;i<(g.communal() ? int(tabs.size()) : 5);++i)
         button({x+(i%3)*(width+5),y+73+(i/3)*30,width,26},tabs[i],Command::ShopShelf,i,ui.shopShelf==i,true);
-    const std::array counts{int(properties.size()+tradeItems.size()),int(supplies.size())+(g.operations() && !ui.legacyControls ? 2 : 0),int(cellUpgrades.size()),int(premiumJobs.size()),4,6};
+    const bool delivery=g.storageEnabled() && !ui.legacyControls;
+    const std::array counts{int(properties.size()+tradeItems.size()),int(supplies.size())+(g.operations() && !ui.legacyControls ? 2 : 0),int(cellUpgrades.size())+(delivery ? 2 : 0),int(premiumJobs.size()),4,6};
     const int shelf=std::clamp(ui.shopShelf,0,g.communal() ? 5 : 4), pages=(counts[shelf]+4)/5, page=std::clamp(ui.shopPage,0,pages-1);
+    if(delivery && (shelf<2 || shelf==5)) deliveryChoice(ui,{x,y+132,w,25});
+    const float cardShift=delivery && (shelf<2 || shelf==5) ? 24 : 0;
     for(int row=0,i=page*5;i<counts[shelf] && row<5;++row,++i) {
         std::string name,description,price;
         Command action=Command::None;
@@ -324,9 +335,19 @@ void Interface::shop(const Game& g,const Screen& ui,Rect r) {
             name=supplies[i].name;description=std::to_string(g.supplyStock(i))+" available";
             price=std::to_string(supplies[i].price)+" cr / 2";action=Command::BuySupply;
         } else if(shelf==2) {
-            name=cellUpgrades[i].name;description=cellUpgrades[i].effect;
-            price=g.installed(CellUpgrade(i)) ? "Installed" : std::to_string(cellUpgrades[i].price)+" cr";
-            action=Command::Install;
+            if(i<int(cellUpgrades.size())) {
+                const auto& upgrade=cellUpgrades[i];
+                name=upgrade.name;description=upgrade.effect;
+                price=g.installed(CellUpgrade(i)) ? "Installed" : g.hasFittingOrder(i) ? "Awaiting installer" : std::to_string(upgrade.price)+" cr";
+                action=Command::Install;
+            } else {
+                const auto site=i==int(cellUpgrades.size()) ? StorageSite::Cell : StorageSite::Team;
+                name=site==StorageSite::Cell ? "Expand cell locker" : "Expand team locker";
+                description="Extra shelves installed by a work crew.";
+                price=g.storageTier(site)>=3 ? "Fully expanded" : g.capacityOrdered(site) ? "Awaiting installer" :
+                    std::to_string(g.capacityOrderPrice(site))+" cr";
+                action=Command::StorageOrder;argument=int(site);
+            }
         } else if(shelf==3) {
             name=jobInfo(premiumJobs[i]).room;
             name[0]=char(name[0]-'a'+'A');
@@ -345,7 +366,7 @@ void Interface::shop(const Game& g,const Screen& ui,Rect r) {
         if(g.communal() && ((action==Command::Buy && !g.vendorAvailable(0,argument)) ||
             (action==Command::BuySupply && !g.vendorAvailable(1,argument)) ||
             (action==Command::Trade && tradeItems[argument].price>=0 && !g.vendorAvailable(2,argument)))) price="Out of stock";
-        const Rect card{x,y+142+row*57.f,w,51};
+        const Rect card{x,y+142+cardShift+row*57.f,w,51};
         const bool hot=bind(card,action,argument);
         illustratedCard(card,hot ? soft : white,6);
         label(x+8,card.y+17,name,14,dark,1);
@@ -355,12 +376,18 @@ void Interface::shop(const Game& g,const Screen& ui,Rect r) {
             label(x+8,card.y+32+12*j,notes[j],11,faded);
     }
     if(pages>1) {
-        const float nav=y+431;
+        const float nav=y+431+cardShift;
         if(page>0) button({x,nav,60,27},"Prev",Command::ShopPage,-1,false,true);
         label(x+w*.5f-12,nav+17,std::to_string(page+1)+" / "+std::to_string(pages),12,faded);
         if(page+1<pages) button({x+w-60,nav,60,27},"Next",Command::ShopPage,1,false,true);
     }
-    if(g.operations() && !ui.legacyControls) return;
+    if(g.operations() && !ui.legacyControls) {
+        if(delivery && !ui.notice.empty()) {
+            float lineY=y+502;
+            for(const auto& line:wrap(ui.notice,12,w)) {label(x,lineY,line,12,evergreen,1);lineY+=14;}
+        }
+        return;
+    }
     if(g.operations()) {
         button({x,r.y+r.h-153,110,29},"Clothing rail",Command::Locker,4,false,true);
         lootOptions(g,x,r.y+r.h-119,w);
@@ -576,8 +603,11 @@ void Interface::care(const Game& g,const Screen& ui,Rect r) {
         label(x,y+298,"Entered "+std::to_string(risk.entered)+" / "+std::to_string(risk.length)+
             "    Errors "+std::to_string(risk.mistakes),13,evergreen,1);
     } else if(shift.job!=Action::Count) {
-        const bool passage=shift.job==Action::Repair && g.renovationDistrict(g.calendarDay())>=0;
-        label(x,y+95,passage ? "Passage renovation" : shift.showerMaintenance ? "Service shower stalls" : info(shift.job).label,18,dark,1);
+        const auto job=g.activeWorkAssignment();
+        const bool passage=shift.job==Action::Repair && job!=installationJob && g.renovationDistrict(g.calendarDay())>=0;
+        const auto title=job>=originalServiceJobs ? g.assignmentTitle(job,g.dailyPlan(g.calendarDay())) :
+            passage ? "Passage renovation" : shift.showerMaintenance ? "Service shower stalls" : info(shift.job).label;
+        label(x,y+95,title,18,dark,1);
         if(shift.stage==ShiftStage::Departing || shift.stage==ShiftStage::Returning || shift.waitingForDoctor) {
             const std::string status=shift.waitingForDoctor ? visitStatus(g.visit().stage) :
                 shift.stage==ShiftStage::Departing ? "Walking to the "+std::string(jobInfo(shift.job).room)+"." : "Walking back to the cell.";
@@ -800,6 +830,10 @@ void Interface::planBoard(const Game& g,const Screen& ui,Rect b) {
             for(auto& line:wrap("Assigned kit / "+(kit.empty() ? "Nothing issued" : kit),13,w)) {label(x,y,line,13,faded);y+=17;}
         } else {
             if(g.field().enabled) {
+                if(g.storageEnabled()) {
+                    button({x,y,w,28},"Move items",Command::Inventory,int(StorageSite::Team),false,true);
+                    y+=34;
+                }
                 if(g.field().ledgerOpen) {
                     float col=(2*third-6)/4;
                     for(int i=0;i<4;++i) button({x+i*(col+4),y,col,28},std::array{"Store 1","Store 5","Take 1","Take 5"}[i],
@@ -890,6 +924,7 @@ void Interface::fieldPanel(const Game& g,const Screen& ui,Rect b) {
             row("Swap news and brief them",F::Brief,actor);
             if(p.leader<0) row("Dismiss from the crew",F::Dismiss,actor);
         }
+        if(g.fieldPackingAvailable(actor)) {button({x,y,w,28},"View their expedition inventory",Command::GalleryInventory,actor);y+=34;}
         if(f.meeting) {button({x,y,w,28},"Back to the group",Command::FieldOpen,0);y+=34;}
         caption(ui.fieldReply.empty() ? "They wait to hear what you want to ask." : ui.fieldReply);
     } else if(ui.fieldPage==2) {
@@ -998,6 +1033,7 @@ void Interface::arcadePanel(const Game& g,const Screen& ui,Rect r) {
         move(e.maze ? "Surrender" : "Step away",3);
         return;
     }
+    if(g.field().clock.motion.enabled) {galleryPanel(g,ui,r);return;}
     const int mw=g.mapWidth(),mh=g.mapHeight();const auto& plan=g.plan();
     const auto& book=g.field();const bool local=book.enabled && !ui.mapWide;
     const int cols=local ? std::min(25,mw) : mw,rows=local ? std::min(19,mh) : mh;
@@ -1469,7 +1505,7 @@ void Interface::timetablePaper(const Game& g,const Screen& ui,Rect b) {
     for(int i=0;i<g.workListingCount();++i) if(plan.work[i].start>=0)
         entries.push_back({plan.work[i].start,plan.work[i].end,i,
             g.refinedServices() && g.jobAt(i)==Action::Canteen ? "Stock the canteen" :
-            g.jobAt(i)==Action::Repair && plan.renovation>=0 ? "Passage renovation" : g.jobAt(i)==Action::Repair && plan.shower && plan.work[i].end<plan.shower.open ? "Service shower stalls" : info(g.jobAt(i)).label,"Work"});
+            std::string(g.assignmentTitle(i,plan)),"Work"});
     std::stable_sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.start<b.start;});
     rule(x,y+151,w,outline);
     label(x+4,y+167,"TIME",10,faded,1);
@@ -1579,6 +1615,39 @@ void Interface::inventoryIcon(Rect box,int group,int item) {
             rect({x+s*.40f,y+s*.23f,s*.20f,s*.12f},c);
             if(item==2) rule(x+s*.39f,y+s*.47f,s*.22f,coal);
         }
+    } else if(group==6) {
+        if(item==0 || item==6) round({x+s*.18f,y+s*.34f,s*.64f,s*.37f},s*(item==0 ? .12f : .035f),c);
+        else if(item==1) {
+            polygon({{x+.69f*s,y+.20f*s},{x+.82f*s,y+.35f*s},{x+.38f*s,y+.72f*s},{x+.25f*s,y+.55f*s}},c);
+            round({x+s*.20f,y+s*.62f,s*.19f,s*.17f},s*.035f,gold);
+        } else if(item==2) {
+            rect({x+s*.29f,y+s*.20f,s*.46f,s*.62f},gold);
+            rect({x+s*.22f,y+s*.28f,s*.46f,s*.56f},c);
+            rule(x+s*.32f,y+s*.47f,s*.26f,coal);
+        } else if(item==4) {
+            round({x+s*.31f,y+s*.21f,s*.26f,s*.55f},s*.05f,c);
+            round({x+s*.34f,y+s*.52f,s*.42f,s*.24f},s*.08f,c);
+        } else if(item==5) {
+            round({x+s*.23f,y+s*.29f,s*.52f,s*.49f},s*.06f,c);
+            point(x+s*.59f,y+s*.40f,s*.077f,coal);
+            rect({x+s*.33f,y+s*.19f,s*.20f,s*.13f},gold);
+        } else {
+            round({x+s*.22f,y+s*.39f,s*.56f,s*.30f},s*.09f,c);
+            rule(x+s*.28f,y+s*.50f,s*.44f,coal);
+            if(item==8) rect({x+s*.43f,y+s*.28f,s*.14f,s*.49f},gold);
+        }
+    } else if(group==7 || group==8) {
+        const bool token=(group==7 && (item==5 || item==8 || item==9)) || (group==8 && (item==0 || item==8));
+        if(token) {
+            point(x+s*.50f,y+s*.52f,s*.28f,c);
+            point(x+s*.50f,y+s*.52f,s*.15f,coal);
+            point(x+s*.50f,y+s*.52f,s*.07f,gold);
+        } else {
+            round({x+s*.20f,y+s*.25f,s*.60f,s*.51f},s*.06f,c);
+            rect({x+s*.28f,y+s*.35f,s*.15f,s*.14f},gold);
+            rule(x+s*.48f,y+s*.40f,s*.23f,coal);
+            rule(x+s*.28f,y+s*.61f,s*.39f,coal);
+        }
     } else {
         rect({x+s*.27f,y+s*.18f,s*.46f,s*.66f},c);
         rule(x+s*.34f,y+s*.39f,s*.31f,coal);rule(x+s*.34f,y+s*.53f,s*.25f,coal);
@@ -1592,7 +1661,11 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
         const bool board=g.plan().enabled;const float tabWidth=board ? (w-20)/5 : (w-15)/4;
         if(board) button({x+4*(tabWidth+5),y+73,tabWidth,28},"Plan board",Command::PlanBoard,0,false,true);
         for(int i=0;i<4;++i) button({x+i*(tabWidth+5),y+73,tabWidth,28},sections[i],Command::LockerTab,i,ui.lockerTab==i,true);
-    } else label(x,y+90,"Clothing counter / Workwear, spares and better finishes",13,dark,1);
+    } else if(!g.storageEnabled()) label(x,y+90,"Clothing counter / Workwear, spares and better finishes",13,dark,1);
+    if(g.storageEnabled()) {
+        if(shop) deliveryChoice(ui,{x,y+75,w,25});
+        else button({x+w-116,y+109,116,25},"Move items",Command::Inventory,int(StorageSite::Cell),false,true);
+    }
     const int category=shop ? 2 : ui.lockerTab;
     std::vector<int> items;
     if(shop && ui.legacyControls) {
@@ -1620,7 +1693,10 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
         for(int i=0;i<garmentCount;++i)
             if(shop ? g.garment(i).state==GarmentState::Missing : g.garment(i).state!=GarmentState::Missing) items.push_back(i);
     }
-    if(category==3) items=g.lockerNotes();
+    if(category==3) {
+        items=g.lockerNotes();
+        if(g.storageEnabled()) std::erase_if(items,[&](int id){return !g.storedCount(StorageSite::Cell,storageId(StorageKind::Note,id));});
+    }
     const int pages=std::max(1,(int(items.size())+5)/6), page=std::clamp(ui.lockerPage,0,pages-1);
     if(items.empty()) label(x,y+137,"Nothing is stored here yet.",14,faded);
     const auto title=[&](int id) {
@@ -1651,7 +1727,7 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
     };
     for(int j=0;j<6 && page*6+j<int(items.size());++j) {
         const int id=items[page*6+j];
-        const float col=(w-8)/2, top=y+114+(j/2)*49;
+        const float col=(w-8)/2, top=y+(g.storageEnabled() && !shop ? 142 : 114)+(j/2)*49;
         const Rect tile{x+(j%2)*(col+8),top,col,45};
         const bool highlighted=bind(tile,Command::LockerSelect,id) || id==ui.lockerItem;
         illustratedCard(tile,highlighted ? soft : white,7);
@@ -1662,12 +1738,14 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
         label(tile.x+47,top+17,title(id),13,dark,1);
         label(tile.x+47,top+34,subtitle(id),10,faded);
     }
-    if(page>0) button({x,y+264,59,25},"Prev",Command::LockerPage,-1,false,true);
-    if(page+1<pages) button({x+w-59,y+264,59,25},"Next",Command::LockerPage,1,false,true);
-    if(pages>1) label(x+w*.5f-14,y+281,std::to_string(page+1)+" / "+std::to_string(pages),12,faded);
+    const float moveSpace=g.storageEnabled() && !shop ? 28.f : 0.f;
+    if(page>0) button({x,y+264+moveSpace,59,25},"Prev",Command::LockerPage,-1,false,true);
+    if(page+1<pages) button({x+w-59,y+264+moveSpace,59,25},"Next",Command::LockerPage,1,false,true);
+    if(pages>1) label(x+w*.5f-14,y+281+moveSpace,std::to_string(page+1)+" / "+std::to_string(pages),12,faded);
+    if(shop && g.storageEnabled() && !ui.notice.empty()) label(x,y+b.h-23,ui.notice,12,evergreen,1);
     const int id=ui.lockerItem;
     if(std::find(items.begin(),items.end(),id)==items.end()) return;
-    const float foot=y+307, half=(w-8)/2;
+    const float foot=y+307+moveSpace, half=(w-8)/2;
     label(x,foot,title(id),15,evergreen,1);
     const auto act=[&](Rect area,std::string_view words,HomeAction action,int item) {
         button(area,words,Command::HomeAction,int(action)*65536+item,false,true,true);
@@ -1824,6 +1902,7 @@ void Interface::workForm(const Game& g,const Screen& ui,Rect b) {
     };
     float line=text(g.assignmentTitle(job,plan),y+210,17,1,evergreen);
     line=text(time(plan.work[job].start)+" - "+time(plan.work[job].end)+"  /  "+jobInfo(g.jobAt(job)).room,line+4,12,1,faded);
+    if(g.storageEnabled()) line=text("Up to "+std::to_string(3*g.assignmentRate(job))+" cr for completed work",line+2,12,1,faded);
     label(dx,line+7,"DUTIES",10,evergreen,1);
     line=text(g.workDuty(job,plan),line+25,12,0,dark);
     label(dx,line+5,"PREFERRED QUALIFICATIONS",10,evergreen,1);
@@ -1844,32 +1923,35 @@ void Interface::workForm(const Game& g,const Screen& ui,Rect b) {
 void Interface::canteenMenu(const Game& g,const Screen& ui,Rect b) {
     const float x=b.x+24, y=b.y+75, w=b.w-48;
     const bool extras=ui.extrasMenu;
-    label(x,y+17,extras ? "Pack a dish to take back to the cell." :
+    const bool delivery=extras && g.storageEnabled();
+    label(x,y+17,extras ? (delivery ? "Choose where your takeaway goes." : "Pack something for later.") :
         "Choose a main, a soup and a dessert. You can leave any course off the tray.",13,faded);
     constexpr std::array headings{"Mains","Soup","Desserts","Snacks"};
+    if(delivery) deliveryChoice(ui,{x,y+29,w,25});
+    const float menuY=y+(delivery ? 24 : 0);
     const int columns=extras ? 4 : 3;
     const float col=(w-(columns-1)*12)/columns;
     for(int course=0;course<columns;++course) {
         const float left=x+course*(col+12);
-        label(left,y+61,headings[course],22,evergreen,2);
-        rule(left,y+73,col,outline);
+        label(left,menuY+61,headings[course],22,evergreen,2);
+        rule(left,menuY+73,col,outline);
         const auto dishes=g.canteenDishes(course,extras);
-        if(dishes.empty()) label(left,y+99,"Unavailable today",12,faded);
+        if(dishes.empty()) label(left,menuY+99,"Unavailable today",12,faded);
         for(int row=0;row<int(dishes.size());++row) {
             const auto id=dishes[row];
-            const Rect item{left,y+86+row*58.f,col,49};
+            const Rect item{left,menuY+86+row*58.f,col,49};
             const bool selected=!extras && ui.dishes[course]==id;
             const bool hover=bind(item,extras ? Command::Food : Command::SelectDish,(extras ? 2 : course)*64+id);
             round(item,5,selected ? ink(0xdce8df) : hover ? soft : white);
             const auto lines=wrap(foods[id].name,13,col-16,1);
             for(int i=0;i<std::min(2,int(lines.size()));++i) label(left+7,item.y+16+i*14,lines[i],13,dark,1);
-            if(extras) label(left+7,item.y+43,std::to_string(foods[id].price)+" cr / Pack",10,evergreen,1);
+            if(extras) label(left+7,item.y+43,std::to_string(foods[id].price)+" cr",10,evergreen,1);
             else if(selected) label(left+7,item.y+43,"On the tray",10,evergreen,1);
         }
     }
     const float bottom=b.y+b.h-72;
     rule(x,bottom-25,w,outline);
-    if(!ui.notice.empty()) label(x,bottom-8,ui.notice,12,reddish,1);
+    if(!ui.notice.empty()) label(x,bottom-8,ui.notice,12,evergreen,1);
     if(!extras) {
         const auto dishes=std::ranges::count_if(ui.dishes,[](int item){return item>=0;});
         label(x,bottom+19,dishes ? std::to_string(dishes)+" on the tray" : "Your tray is empty",13,faded);
@@ -2309,7 +2391,8 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
     lastFrame_=frameTime;uiSeconds_+=uiDelta_;still_=ui.reduced;
     scale_=std::min({1.30f,wi/1100.f,he/790.f});
     const float w=wi/scale_,h=he/scale_;
-    controls_.clear(); frame.ui.clear(); vertices_=&frame.ui;
+    controls_.clear(); frame.ui.clear(); vertices_=&frame.ui;textClip_.reset();
+    galleryCrewBounds_={};galleryCrewMaxOffset_=0;storageBounds_={};storageMaxOffset_={};
     mouseX_=mouseX/scale_; mouseY_=mouseY/scale_; focus_=ui.focus;
     if(ui.panel==Panel::Tutorial) {
         frame.viewport={0,0,float(wi),float(he)};
@@ -2406,9 +2489,14 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         }
         button({sx,rail.y+rail.h-61,sw,39},"New Sentence",Command::Restart,0,false,true);
     } else if(!modern) care(g,ui,rail);
-    if(modern && ui.panel==Panel::None && (g.encounters().maze || g.encounters().duel>=0)) {
+    if(modern && (ui.panel==Panel::None || ui.panel==Panel::GalleryHelp || ui.panel==Panel::GalleryPack || ui.panel==Panel::Storage) && (g.encounters().maze || g.encounters().duel>=0)) {
         controls_.clear();arcadePanel(g,ui,room);
         button({w-102,17,78,32},"Session",Command::SessionMenu,0,false);
+        if(ui.panel==Panel::Storage) storagePanel(g,ui,room);
+        else if(ui.panel==Panel::GalleryPack) galleryInventory(g,ui,room);
+        else if(ui.panel==Panel::GalleryHelp) galleryHelp(g,room);
+        else if(g.encounters().maze && g.encounters().duel>=0 && g.field().clock.motion.enabled)
+            button({room.x+room.w-168,room.y+20,148,28},"Help",Command::GalleryHelp,0);
         return;
     }
     if(modern && ui.panel==Panel::None && (g.theft().item>=0 || g.escapeRoute()>=0)) {
@@ -2445,6 +2533,8 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         float y=room.y+70;
         for(const auto& row:debug) {label(room.x+20,y,row,12,pale,1);y+=16;}
     }
+    if(ui.panel==Panel::GalleryPack) {galleryInventory(g,ui,room);return;}
+    if(ui.panel==Panel::Storage) {storagePanel(g,ui,room);return;}
     if(ui.panel!=Panel::None || showEnding) {
         const auto now=std::chrono::steady_clock::now();
         if(seenPanel_!=ui.panel) {seenPanel_=ui.panel;panelAt_=now;}

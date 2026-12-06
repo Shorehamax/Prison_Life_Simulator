@@ -5,7 +5,7 @@ namespace wd {
 enum class Command {
     None, ChooseDays, Begin, Action, Speed, Pause, Tab, Log, Report,
     ClosePanel, Restart, Save, Load, OrbitHome, CloseCamera, Motion, Export, Help, Sound, Market, Escape, Pack, Buy, Page, WorkInput, Stop, Switch, Route, Commit, Decision, SentenceType, Supplies, Progress, BuySupply, Upgrades, Install, HealthReport, Schedule, ShopEnter, ShopLeave, ShopShelf, ShopPage, Trade, Permit, Quota, TheftStart, TheftChoice, Facility, Daily, DailyPage, DayReview, Book, Food, PublicTab, SelectInmate, Social, FileIncident, Pantry, SaveSlot, LoadSlot, People, PeopleTab, ChooseTopic, ChooseGood, OfferPrice, Contact, EditEstimate, GoodsPage, SellProperty, SellTab, SaleItem, Console, ConsoleRun, WorldObject, Locker, LockerTab, LockerPage, LockerSelect, HomeAction, RotaSelect, RotaFilter, WorkApply, ApplicationMode, AskWork, SessionMenu, ShopCounter, PersonMenu, MenuScroll, RemoveQueuedActivity, CanteenMenu, SelectDish, CollectTray, SitAtTable, RefuseWork, WorkForm, FormTab, FormPage, FormJob, FormChoice, FormMethod, FileWorkForm,
-    Encounter, DealOffer, DealWant, DealCash, DealQuantity, MapDistrict, DealPage, DealDecline, SocialChoice, BidReply, DealSubmit, SetWanted, PlanBoard, PlanTab, PlanKit, PlanPerson, PlanOrder, PlanLaunch, FieldOpen, FieldDo, FieldIndex, FieldRecipient, FieldZoom, Music, Tutorial, TutorialPlay, TutorialShuttle, TutorialSkip, TutorialTimeline, TeamLocker
+    Encounter, DealOffer, DealWant, DealCash, DealQuantity, MapDistrict, DealPage, DealDecline, SocialChoice, BidReply, DealSubmit, SetWanted, PlanBoard, PlanTab, PlanKit, PlanPerson, PlanOrder, PlanLaunch, FieldOpen, FieldDo, FieldIndex, FieldRecipient, FieldZoom, Music, Tutorial, TutorialPlay, TutorialShuttle, TutorialSkip, TutorialTimeline, TeamLocker, GalleryHelp, GalleryCrewOffset, GalleryInventory, PackTab, PackPage, Inventory, StorageItem, StorageScroll, StorageAction, DeliveryChoice, StorageOrder
 };
 inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
     switch(action) {
@@ -16,7 +16,7 @@ inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
     }
 }
 struct Control { Rect box; Command command{}; int argument{}; };
-enum class Panel { None, Log, Report, Help, Market, Escape, Supplies, Progress, Upgrades, Health, Schedule, Daily, Pantry, SaveMenu, LoadMenu, People, Sell, Console, Locker, Bin, Object, Session, ShopCounter, CanteenMenu, WorkForm, PlanBoard, Field, Tutorial, TeamLocker };
+enum class Panel { None, Log, Report, Help, Market, Escape, Supplies, Progress, Upgrades, Health, Schedule, Daily, Pantry, SaveMenu, LoadMenu, People, Sell, Console, Locker, Bin, Object, Session, ShopCounter, CanteenMenu, WorkForm, PlanBoard, Field, Tutorial, TeamLocker, GalleryHelp, GalleryPack, Storage };
 inline constexpr std::array<float,16> tutorialBeats{0,13,28,42,56,71,87,102,119,133,147,161,176,191,209,224};
 struct Screen {
     int dayChoice=1, speed=1, group=0, scroll=0, focus=-1;
@@ -29,14 +29,20 @@ struct Screen {
     int dealOffer=Game::exchangeEmpty,dealWant=Game::exchangeEmpty;
     Game::TradeBasket dealDraft{};
     std::optional<Game::TradeBasket> dealCounter;
-    int mapDistrict{};
+    int mapDistrict{},galleryCrewOffset{};
+    int packActor=eliSlot,packTab{},packPage{};
+    StorageSite delivery=StorageSite::Cell, storageSite=StorageSite::Cell;
+    std::array<int,2> storageScroll{};
+    int selectedStorage=-1,draggedStorage=-1;
+    float grabbedX{},grabbedY{};
+    bool dragStack{};
     bool incomingBid{},haulDeferred{};
     std::array<int,2> dealPages{};
     std::string dealReply;
     bool editEstimate{}, devSpecs{};
     int lockerTab{}, lockerPage{}, lockerItem=-1, paperJob=-1, objectItem=-1, applicationMode{};
     bool onlyWork{}, legacyControls{}, extrasMenu{}, tutorialPaused{}, tutorialScrubbing{};
-    float tutorialTime{};unsigned tutorialSeek{};
+    float tutorialTime{},galleryAlpha{};unsigned tutorialSeek{};
     int tutorialRate=1, planTab{},planKit{},planPerson{};bool musicMuted{},mapWide{};int fieldPage{},fieldActor{},fieldIndex{},fieldRecipient{};
     std::array<int,3> dishes{-1,-1,-1};
     Tick formDay=-1;
@@ -57,8 +63,15 @@ public:
     float tutorialSeekTime(float cursorX) const;
     void toggleWorldMenu(int key);
     bool dismissWorldMenu(float seconds=0.f);
-    bool scrollWorld(float x,float y,int delta);
-    void stepWorldMenu(int delta);
+    bool scrollWorld(float x,float y,double amount);
+    bool beginWorldScroll(float x,float y);
+    void dragWorldScroll(float y);
+    void endWorldScroll() {menuDragging_=false;}
+    void holdWorldScroll() {menuTarget_=menuOffset_;}
+    std::optional<StorageSite> storageDrop(float x,float y) const;
+    int storageMaxOffset(int index) const {return storageMaxOffset_.at(index);}
+    std::optional<int> scrollGalleryCrew(float x,float y,int offset,int delta) const;
+    bool stepWorldMenu(float rows);
     const std::vector<Control>& controls() const { return controls_; }
 private:
     friend class TutorialArt;
@@ -92,6 +105,12 @@ private:
     void fieldPanel(const Game& game,const Screen& ui,Rect bounds);
     void planBoard(const Game& game,const Screen& ui,Rect room);
     void arcadePanel(const Game& game,const Screen& ui,Rect room);
+    void galleryPanel(const Game& game,const Screen& ui,Rect room);
+    void galleryHelp(const Game& game,Rect room);
+    void galleryInventory(const Game& game,const Screen& ui,Rect room);
+    void storagePanel(const Game& game,const Screen& ui,Rect room);
+    void deliveryChoice(const Screen& ui,Rect box);
+    void galleryTelevision(const Game& game,const Screen& ui,Rect body,int actor=-1);
     std::unordered_map<std::uint64_t,float> hoverLevels_;
     std::chrono::steady_clock::time_point lastFrame_{};
     float uiSeconds_{},uiDelta_{};
@@ -107,15 +126,22 @@ private:
     void publicNotices(const Game& g,float width,float y);
     void lockerPanel(const Game& game,const Screen& ui,Rect b);
     void inventoryIcon(Rect rect,int category,int item);
+    void storageIcon(Rect rect,int id);
     void salePanel(const Game& game,const Screen& ui,Rect b);
     void panel(const Game& game,const Screen& ui,Rect room,bool ending);
     void icon(float x,float y,float size,Ink color,int type);
     std::vector<UiVertex>* vertices_=nullptr;
     int atlasWidth_{},atlasHeight_{},fontSize_{};
     float scale_=1,mouseX_{},mouseY_{},hoverFade_{},hoverAt_{};
-    int hoverPin_=-1, pinned_=-1, suppressed_=-1, menuOffset_{}, menuSize_{}, menuRows_{};
-    float lastMenuHit_{};
-    Rect menuBounds_{};
+    int hoverPin_=-1, pinned_=-1, suppressed_=-1;
+    float lastMenuHit_{},menuOffset_{},menuTarget_{},menuLimit_{},menuDragGrab_{};
+    bool menuDragging_{};
+    Rect menuTrack_{},menuThumb_{};
+    std::optional<Rect> textClip_;
+    Rect menuBounds_{},galleryCrewBounds_{};
+    int galleryCrewMaxOffset_{};
+    std::array<Rect,3> storageBounds_{};
+    std::array<int,2> storageMaxOffset_{};
     Rect tutorialTrack_{};
     Panel seenPanel_=Panel::None;
     std::chrono::steady_clock::time_point panelAt_{};

@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
-project(WindowDiary VERSION 0.22.1 LANGUAGES CXX)
+project(WindowDiary VERSION 0.24.1 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(WD_GRAPHICS "Build the native Vulkan desktop game" ON)
 
-add_library(diary_core src/sim.cpp src/life.cpp src/escape.cpp src/encounter.cpp src/plan.cpp src/field.cpp src/exchange.cpp src/social_life.cpp src/districts.cpp src/score.cpp src/foley.cpp src/narrative.cpp src/physics.cpp src/care.cpp src/routine.cpp src/progression.cpp src/medical.cpp src/activity_effects.cpp src/enterprise.cpp src/prison.cpp src/community.cpp src/operations.cpp src/action_queue.cpp src/daily_services.cpp src/registration.cpp)
+add_library(diary_core src/sim.cpp src/life.cpp src/escape.cpp src/encounter.cpp src/plan.cpp src/field.cpp src/exchange.cpp src/social_life.cpp src/districts.cpp src/gallery.cpp src/storage.cpp src/score.cpp src/foley.cpp src/narrative.cpp src/physics.cpp src/care.cpp src/routine.cpp src/progression.cpp src/medical.cpp src/activity_effects.cpp src/enterprise.cpp src/prison.cpp src/community.cpp src/operations.cpp src/action_queue.cpp src/daily_services.cpp src/registration.cpp)
 target_include_directories(diary_core PUBLIC src)
 target_compile_features(diary_core PUBLIC cxx_std_20)
 if(MSVC)
@@ -35,7 +35,7 @@ if(WD_GRAPHICS)
     add_custom_target(diary_assets ALL
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${runtime}"
         DEPENDS ${shader_outputs})
-    add_executable(window_diary src/main.cpp src/scene.cpp src/renderer.cpp src/ui.cpp src/interactions.cpp src/tutorial.cpp src/audio.cpp)
+    add_executable(window_diary src/main.cpp src/scene.cpp src/renderer.cpp src/ui.cpp src/gallery_ui.cpp src/storage_ui.cpp src/interactions.cpp src/tutorial.cpp src/audio.cpp)
     target_link_libraries(window_diary PRIVATE diary_core Vulkan::Vulkan glfw ${CMAKE_DL_LIBS})
     set_target_properties(window_diary PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
     add_dependencies(window_diary diary_assets)

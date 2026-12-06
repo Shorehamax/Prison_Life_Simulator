@@ -82,7 +82,9 @@ int Game::gearAvailable(int actor,int item) const {
     return initial-(encounters_.vendorGeneration[actor]==c.generation+1 ? encounters_.sold[actor][item] : 0);
 }
 int Game::combatGear(int item) const {
-    return encounters_.gear[item]+(plan_.live ? plan_.members[eliSlot].kit[6+item] : 0);
+    const int personal=plan_.live && field_.clock.motion.enabled ? galleryPack(eliSlot).tools[item] : encounters_.gear[item];
+    const int carried=storageEnabled() ? storedCount(StorageSite::Carry,storageId(StorageKind::Gear,item)) : 0;
+    return personal+carried+(plan_.live ? plan_.members[eliSlot].kit[6+item] : 0);
 }
 int Game::rivalGear(int actor) const {
     for(int i=4;i>=0;--i) if(gearAvailable(actor,i)>0 && (i<3 || gearAvailable(actor,5)>0)) return i;
@@ -107,8 +109,15 @@ void Game::updateTraining() {
     }
     if(tick_<e.trainingEnd) return;
     e.strength+=e.trainingStation+1;
+    auto& motion=field_.clock.motion;
+    if(motion.enabled) {
+        motion.endurance=std::min(60,motion.endurance+1+(e.trainingStation==1));
+        motion.recovery=std::min(60,motion.recovery+1+(e.trainingStation==0));
+    }
     relief(Need::Stamina,-480-e.trainingStation*160);relief(Need::Hydration,-180);relief(Need::Novelty,540);
     subtitle_={"","Eli",e.strength>=6 ? "That combination feels steadier now." : "A little stronger than when I started.",tick_+190};
+    if(motion.enabled) subtitle_={"","Eli",e.trainingStation==0 ?
+        "My breathing settles sooner between sets." : "I can keep up the pace for longer now.",tick_+190};
     e.trainingEnd=0;e.trainingStation=-1;
 }
 void Game::endMaze(bool caught) {
@@ -137,15 +146,17 @@ void Game::mazeTurn(int direction) {
     e.cell=next;
     const char tile=mazeTile(next);
     if(!field_.clock.enabled) e.line="The officers are making their rounds.";
-    else if(e.turn==1 || e.turn%16==0) {
+    else if(!field_.clock.motion.enabled && (e.turn==1 || e.turn%16==0)) {
         constexpr std::array openLines{"Day pass in effect. A porter nods at the register.","The gallery hums with conversation.","A visitor points out a painted landmark.","The indicator above the gate reads OPEN.","The duty clerk has put the hazard lamps to sleep.","A clean chart is worth taking home."};
         constexpr std::array closedLines{"The echo reaches the end of the gallery first.","Somewhere beyond the wall a clock strikes.","A patrol badge catches a little light.","The floor numbers change colour at the junction.","The sign on the wall is older than the paint.","The radio goes quiet for a moment."};
         e.line=(lawfulSurvey() ? openLines : closedLines)[(seed_+e.turn/16+plan_.kind)%6];
     }
     if(tile>='1' && tile<='3') e.seals|=1<<(tile-'1');
-    if(field_.enabled && (!lawfulSurvey() || tile<'a' || tile>'a'+cashFind)) mapDiscovery(next);
+    const bool freeMovement=field_.clock.motion.enabled;
+    if(field_.enabled && !freeMovement && (!lawfulSurvey() || tile<'a' || tile>'a'+cashFind)) mapDiscovery(next);
     if(plan_.live) {crewTurn();revealMap();}
-    if(!field_.survey && tile=='X' && e.seals==7) {
+    if(freeMovement && finishGalleryExit()) return;
+    if(!freeMovement && !field_.survey && tile=='X' && e.seals==7) {
         const bool waiting=plan_.live && std::any_of(plan_.members.begin(),plan_.members.begin()+inmateCount,[](const CrewOrder& m){return m.cell>=0 && m.state==0;});
         if(!waiting) {
             if(plan_.live) resolveOperation(true);else {e.maze=false;finish(Phase::Escaped);}
@@ -154,7 +165,12 @@ void Game::mazeTurn(int direction) {
         e.line="The exit is open. Wait for the crew or leave now.";
     }
     if(tile=='X' && e.seals!=7) e.line="The exit still needs three different seals.";
-    if(!(field_.clock.enabled && visitorHours(plan_.kind)) && (tile=='~' || (tile=='!' && e.turn%3!=0) || (tile=='%' && e.turn%2==0))) {
+    if(freeMovement) {
+        assessGalleryHazard();
+        if(!e.maze) return;
+    }
+    if(!freeMovement && !(field_.clock.enabled && visitorHours(plan_.kind)) &&
+        (tile=='~' || (tile=='!' && e.turn%3!=0) || (tile=='%' && e.turn%2==0))) {
         if(e.shields>0) {--e.shields;e.line="A shield absorbed the hazard.";}
         else {health_=std::max(0,health_-420);e.line="The hazard took a little of Eli's health.";}
     }
@@ -169,7 +185,7 @@ void Game::mazeTurn(int direction) {
         for(int step:steps) for(int j=1;j<=view+std::min(4,fieldSecurity()/2) && mazeTile(g.cell+j*step)!='#';++j)
             if(g.cell+j*step==next) sight=true;
         if(!lawfulSurvey() && (sight || (!(field_.clock.enabled && visitorHours(plan_.kind)) && (tile=='C' || tile=='@' || (tile=='$' && e.turn%3==0))))) {if(field_.enabled) observeField();g.target=next;g.alert=6;e.line=sight ? "Spotted! An officer is chasing Eli." : "Camera flash! Patrols are searching the marked square.";}
-        if(field_.clock.enabled && e.turn%2 && g.cell!=next) continue;
+        if(field_.clock.enabled && e.turn%2 && g.cell!=next && !(freeMovement && g.alert)) continue;
         if(g.cell!=next && (e.turn+i)%(3+std::min(5,fieldSecurity()/2))!=0) {
             int move=-1;
             if(field_.enabled && !g.alert) g.target=fieldPatrolGoal(i);
@@ -193,6 +209,7 @@ void Game::mazeTurn(int direction) {
         if(lawfulSurvey() || g.cell!=next) continue;
         if(e.shields>0) {--e.shields;g.waiting=4;e.line=field_.clock.enabled ? "A shield stopped the patrol for a moment." : "A shield bought Eli a few turns.";continue;}
         if(field_.clock.enabled) {field_.clock.direction=4;field_.clock.opponentAt=tick_+48;field_.clock.strikeAt=tick_;}
+        if(freeMovement) stopGallery();
         e.duel=g.actor;e.guardIndex=i;e.rivalHP=11+escapeRoute_*2;e.round=0;e.damageDealt=0;e.charges=0;e.line="An officer intercepted Eli. Choose a response.";return;
     }
 }
@@ -218,7 +235,11 @@ void Game::fightRound(int move) {
     if(move==2) impact+=3;
     if(move==9) impact+=e.charges ? 8 : 2;
     if(move==10) impact+=5;
-    if(move>=4 && move<=8) {int item=move-4;impact+=arenaGear[item].power;if(item>=3) {if(plan_.live && plan_.members[eliSlot].kit[11]) --plan_.members[eliSlot].kit[11];else --e.gear[5];}}
+    if(move>=4 && move<=8) {int item=move-4;impact+=arenaGear[item].power;if(item>=3) {if(plan_.live && plan_.members[eliSlot].kit[11]) --plan_.members[eliSlot].kit[11];
+        else if(plan_.live && field_.clock.motion.enabled && field_.clock.motion.eli.pack.tools[5]) --field_.clock.motion.eli.pack.tools[5];
+        else if(storageEnabled() && storedCount(StorageSite::Carry,storageId(StorageKind::Gear,5)))
+            takeStored(StorageSite::Carry,storageId(StorageKind::Gear,5));
+        else --e.gear[5];}}
     if(e.charges && move!=1) impact+=2;
     e.charges=move==1;
     e.damageDealt+=impact;e.rivalHP-=impact;
@@ -259,9 +280,11 @@ void Game::encounter(int code) {
     if(action==E::Enable) {if(!e.used && !value) record();return;}
     if(action==E::StopTraining) {if(e.trainingEnd && !value) {record();e.trainingStation=-1;e.trainingEnd=0;}return;}
     if(action==E::FitGym) {
-        if(!shopping() || value>1 || (e.cellEquipment&(1<<value)) || credits_<(value ? 36 : 17)) return;
-        record();int price=value ? 36 : 17;credits_-=price;prison_.wallet+=price;e.cellEquipment|=1<<value;
-        subtitle_={"","Shopkeeper","The equipment is yours. We'll put it beside your mat.",tick_+180};
+        if(!shopping() || value>1 || ((unsigned(e.cellEquipment)|storage_.gymOrders)&(1u<<value)) || credits_<(value ? 36 : 17)) return;
+        record();int price=value ? 36 : 17;credits_-=price;prison_.wallet+=price;
+        if(storageEnabled()) storage_.gymOrders|=1u<<value;
+        else e.cellEquipment|=1<<value;
+        subtitle_={"","Shopkeeper",storageEnabled() ? "The equipment is paid for. The installation crew will set it up." : "The equipment is yours. We'll put it beside your mat.",tick_+180};
         return;
     }
     if(action==E::Swap) {
@@ -297,8 +320,15 @@ void Game::encounter(int code) {
         for(int id=inmateCount;id<actorCount && assigned<3;++id) if(communityState_.contacts[id].onRoster) e.guards[assigned++].actor=id;
         e.line="Collect the three brass seals, then reach the green exit.";return;
     }
+    if(action==E::Steer) {
+        auto& motion=field_.clock.motion;
+        if(!e.maze || !motion.enabled || value>31 || motion.keys==value) return;
+        record();motion.keys=value;
+        return;
+    }
     if(action==E::Move || action==E::Withdraw) {
         const std::array moves{-mapWidth(),1,mapWidth(),-1};
+        if(action==E::Move && field_.clock.motion.enabled) return;
         if(!e.maze || (action==E::Move ? value>4 || (value<4 && mazeTile(e.cell+moves[value])=='#') : value!=0)) return;
         if(action==E::Move && field_.clock.enabled && field_.clock.direction==value) return;
         record();if(action==E::Move && field_.clock.enabled) field_.clock.direction=value;

@@ -229,7 +229,7 @@ void nextRound(Shift& s) {
 }
 }
 void Game::startWork(A a) {
-    shift_={};
+    shift_={};storage_.activeAssignment=-1;
     shift_.job=a; shift_.pattern=random(0xfffffffeu); nextRound(shift_);
     if(expanded_) {
         if(enterprise_) { if(!workedToday()) shiftsUsed_=0; ++shiftsUsed_; theftUsed_=false; }
@@ -283,7 +283,7 @@ void Game::updateShift() {
     } else {
         log(Kind::ShiftReturn,{shift_.job,0});
         if(subtitle_.expires<tick_+95) speak("scene","shift_home","any","Eli",true);
-        shift_={};service_.shiftEscort=-1;
+        shift_={};storage_.activeAssignment=-1;service_.shiftEscort=-1;
     }
 }
 namespace {
@@ -302,6 +302,35 @@ constexpr std::array<std::array<const char*,9>,12> workItems{{
     {{"a flat cushion","a torn seam","collapsed padding","a firm seat","a split edge","an empty cushion","a sound backrest","a ripped cover","a compressed insert"}},
     {{"a complete delivery","a cosmetic flaw","a missing component","an intact batch","an uneven finish","a broken component","a verified parcel","a nicked surface","an incomplete manifest"}}
 }};
+// Choices and observations are ordered by the answer they represent within each work order.
+constexpr std::array<std::array<const char*,3>,6> newBins{{
+    {"Wall rails","Shelf brackets","Cabinet doors"},
+    {"Dust the shelves","Mop the floor","Wipe the counter"},
+    {"Wash tools","Sanitize surfaces","Clear drain"},
+    {"Match","Short delivery","Surplus"},
+    {"In tolerance","Adjust","Service"},
+    {"File","Request payment","Flag duplicate"}
+}};
+constexpr std::array<std::array<const char*,9>,6> newObservations{{
+    {"The upright track is loose.","A shelf pitches forward.","A cabinet hinge catches.",
+     "A wall track came away from its anchors.","A shelf support is missing.","A cabinet door sticks at the edge.",
+     "A mounting rail flexes against the wall.","A shelf pin has slipped out.","A cabinet latch won't close."},
+    {"Dust has settled on the display ledge.","Wet footprints cross the aisle.","A label left glue on the till.",
+     "The highest display has a film of dust.","A bottle has leaked onto the floor.","There is a ring from a cup by the till.",
+     "Loose paper lint covers the display.","Muddy prints lead to the door.","The checkout worktop feels sticky."},
+    {"The serving tongs still have food on them.","A sauce spill covers the prep bench.","Wash water is pooling around the grate.",
+     "The ladle needs scrubbing.","A tray left grease on the worktop.","A scrap has collected below the drain basket.",
+     "There are crumbs on the slicer blade.","The cold counter needs disinfecting.","The floor grate has stopped draining."},
+    {"Count 24 towels. The slip lists 24.","Count 19 boxes. The slip lists 22.","Count 17 bundles. The slip lists 14.",
+     "Count 12 cups. The slip lists 12.","Count 7 mats. The slip lists 10.","Count 36 notebooks. The slip lists 34.",
+     "Count 48 bolts. The slip lists 48.","Count 10 bowls. The slip lists 13.","Count 21 brushes. The slip lists 16."},
+    {"The reference reading holds steady on its mark.","The reading stays one mark above the reference.","The reading drops to zero when touched.",
+     "The test tone reaches the indicated setting.","The tone drifts slightly high.","The indicator fails to light.",
+     "All the readings match the reference sheet.","The needle settles just below tolerance.","A connector has worked out of its housing."},
+    {"The signed receipt matches the account total.","The invoice is due and has no receipt.","The same payment appears twice.",
+     "The cash entry matches the original receipt.","The supplier statement still shows a balance.","Two rows carry an identical receipt number.",
+     "The correct amount was paid and signed for.","A dated invoice still has an empty paid box.","A receipt is filed under two purchase orders."}
+}};
 constexpr std::array<std::array<const char*,3>,12> workBins{{
     {{"Soup bowl","Cereal bowl","Fruit dish"}},{{"Sleeve patch","Knee patch","Button kit"}},
     {{"Outgoing post","Clinic tray","Library tray"}},{{"Matches ledger","Short","Surplus"}},
@@ -311,6 +340,11 @@ constexpr std::array<std::array<const char*,3>,12> workBins{{
 }};
 }
 std::array<std::string,3> workOptions(const Shift& s) {
+    if(s.assignment>=originalServiceJobs) {
+        const auto& bins=newBins.at(s.assignment-originalServiceJobs);
+        const auto first=(s.pattern>>18)%3;
+        return {bins[first],bins[(first+1)%3],bins[(first+2)%3]};
+    }
     if(s.canteenStock) {
         constexpr std::array checks{"Matches manifest","Short delivery","Surplus"};
         const unsigned rotation=(s.pattern>>18)%3;
@@ -339,6 +373,7 @@ std::array<std::string,3> workOptions(const Shift& s) {
 }
 std::string workPrompt(const Shift& s) {
     if(s.round==3) return "Batch complete. Eli is finishing the shift.";
+    if(s.assignment>=originalServiceJobs) return newObservations.at(s.assignment-originalServiceJobs).at(s.target);
     if(s.canteenStock) {
         constexpr std::array deliveries{"12 loaves for 12 portions","8 apples where 12 are listed","14 soup jars for 12 places",
             "6 custards for 6 places","4 bowls where 8 are listed","10 bags of oats for 8 portions",
@@ -405,10 +440,11 @@ void Game::payWork(Request request) {
 }
 void Game::settleWork(Request request) {
     const auto& job=jobInfo(shift_.job);
-    int amount=shift_.round ? std::max(1,job.rate*shift_.round-std::min(shift_.round,shift_.errors)) : 0;
+    const int rate=storageEnabled() ? assignmentRate(activeWorkAssignment()) : job.rate;
+    int amount=shift_.round ? std::max(1,rate*shift_.round-std::min(shift_.round,shift_.errors)) : 0;
     if(balanced_) {
         const int units=completedWorkUnits(shift_);
-        const int gross=job.rate*units/unitsPerBatch(shift_.job);
+        const int gross=rate*units/unitsPerBatch(shift_.job);
         amount=gross-std::min(shift_.errors,(gross+1)/2);
         log(Kind::ShiftQuality,request,units*1000+std::min(999,shift_.errors));
     }

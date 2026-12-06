@@ -131,6 +131,7 @@ std::string Game::upgradeBarrier(int index) const {
     if(index>=5 && !enterprise_) return "Start a new sentence for the extended upgrades.";
     if(enterprise_ && !tradeBarrier().empty()) return tradeBarrier();
     if(installed(U(index))) return "Already installed.";
+    if(storageEnabled() && hasFittingOrder(index)) return "Installation is already booked.";
     if(escapeRoute_>=0 || shift_.job!=A::Count || visit_.stage!=Stage::Idle || task_.request.id || pending_) return "Wait until Eli is free in the cell.";
     if(credits_<cellUpgrades[index].price) return "Complete a paid shift to earn more credits.";
     return {};
@@ -138,9 +139,14 @@ std::string Game::upgradeBarrier(int index) const {
 void Game::installUpgrade(int index) {
     if(!upgradeBarrier(index).empty()) return;
     input_.push_back({tick_,A::Count,8,index});
-    upgrades_.set(index);
     credits_-=cellUpgrades[index].price;
     if(communal_) prison_.wallet+=cellUpgrades[index].price;
+    if(storageEnabled()) {
+        storage_.fittingOrders.set(index);
+        subtitle_={"","Duty desk","The fitting has been ordered. An installation crew will bring it to your cell.",tick_+230};
+        return;
+    }
+    upgrades_.set(index);
     log(Kind::CellImproved,{},index);
     if(index>=5) enterpriseSpeech("fitting"); else careReaction(cellUpgrades[index].voice);
 }

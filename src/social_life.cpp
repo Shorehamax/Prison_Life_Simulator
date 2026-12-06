@@ -14,7 +14,15 @@ std::string Game::socialWords(int actor,std::string key) {
     const int generation=communityState_.contacts[actor].generation;
     const auto counter=key+"@"+std::to_string(actor)+"/"+std::to_string(generation);
     const unsigned start=mixSeed(seed_+actor*73u+generation*101u+key.size()*13u);
-    return lines[(start+sceneVoiceUses_[counter]++)%lines.size()];
+    const auto used=sceneVoiceUses_[counter]++;
+    if(field_.clock.motion.enabled) {
+        const auto more=writing_->communityWords.find("extra_"+key);
+        if(more!=writing_->communityWords.end()) {
+            const auto index=(start+used)%(lines.size()+more->second.size());
+            return index<lines.size() ? lines[index] : more->second[index-lines.size()];
+        }
+    }
+    return lines[(start+used)%lines.size()];
 }
 void Game::tellContact(int actor,std::string words) {
     contactLabel_=personName(actor);contactLine_=std::move(words);

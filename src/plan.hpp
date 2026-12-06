@@ -9,6 +9,7 @@ inline constexpr std::array roles{"Stay with Eli","Scout the map","Recover seals
 inline constexpr std::array kitNames{"Apple","Thread","Puzzle book","Workshop token","Blue office seal","Alarm tile","Practice bat","Clasp knife","Stage blade","Signal pistol","Revolver","Ammunition"};
 inline constexpr int eliSlot=inmateCount,kitCount=int(kitNames.size());
 constexpr int planCode(PlanAction action,int member=eliSlot,int item=0) {return int(action)*2048+member*32+item;}
+enum CrewPosition { Inside, Clear, Caught };
 struct CrewOrder {
     int generation{},role{},pendingRole=-1,request{},cell=-1,state{},goal=-1;
     std::int64_t review{};

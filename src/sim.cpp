@@ -1593,7 +1593,7 @@ void Game::save(const std::filesystem::path& path) const {
     const auto staging=std::filesystem::path(path).concat(".tmp");
     std::ofstream file(staging,std::ios::binary|std::ios::trunc);
     if(!file) throw std::runtime_error("Could not open the save file for writing.");
-    file<<(operations_ ? "WINDOW-DIARY 23\n" : community_ ? "WINDOW-DIARY 11\n" : communal_ ? "WINDOW-DIARY 10\n" :
+    file<<(operations_ ? "WINDOW-DIARY 25\n" : community_ ? "WINDOW-DIARY 11\n" : communal_ ? "WINDOW-DIARY 10\n" :
         enterprise_ ? "WINDOW-DIARY 9\n" : balanced_ ? "WINDOW-DIARY 8\n" : renovations_ ? "WINDOW-DIARY 7\n" : "WINDOW-DIARY 6\n");
     file<<classic_<<' '<<packed_<<' '<<(community_ ? initialDeathSentence_ : deathSentence_)<<' '
         <<expanded_<<' '<<choreography_<<' '<<progressive_<<' '<<initialLevel_;
@@ -1618,7 +1618,7 @@ SaveInfo Game::inspectSave(const std::filesystem::path& path) {
        versionText.find_first_not_of("0123456789")!=std::string::npos)
         throw std::runtime_error("Unknown save version");
     const int version=std::stoi(versionText);
-    if(version<1 || version>23) throw std::runtime_error("Unknown save version");
+    if(version<1 || version>25) throw std::runtime_error("Unknown save version");
     bool classic=version==1;
     if(version>=2) {
         std::string options;
@@ -1643,7 +1643,9 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
     std::getline(file,signature);
     unsigned seed{}; int days{}, phase{};
     Tick tick{}; std::size_t count{};
-    const bool version23=signature=="WINDOW-DIARY 23";
+    const bool version25=signature=="WINDOW-DIARY 25";
+    const bool version24=version25 || signature=="WINDOW-DIARY 24";
+    const bool version23=version24 || signature=="WINDOW-DIARY 23";
     const bool version21=version23 || signature=="WINDOW-DIARY 22" || signature=="WINDOW-DIARY 21";
     const bool version20=version21 || signature=="WINDOW-DIARY 20";
     const bool version19=version20 || signature=="WINDOW-DIARY 19";
@@ -1688,7 +1690,7 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
         if(!(file>>at>>id) || at<last || at>tick) throw std::runtime_error("The save has an invalid action time.");
         const auto a=std::find_if(actions.begin(),actions.end(),[&](const auto& item){return item.id==id;});
         int command=0, argument=0;
-        if(extended && (!(file>>command>>argument) || command<0 || command>(version21 ? 37 : version20 ? 36 : version19 ? 35 : version18 ? 34 : version17 ? 33 : version16 ? 32 : version15 ? 31 : version14 ? 29 : version12 ? 23 : version11 ? 21 : version10 ? 19 : version9 ? 14 : version7 ? 8 : version6 ? 7 : 6))) throw std::runtime_error("Invalid saved command.");
+        if(extended && (!(file>>command>>argument) || command<0 || command>(version25 ? 38 : version21 ? 37 : version20 ? 36 : version19 ? 35 : version18 ? 34 : version17 ? 33 : version16 ? 32 : version15 ? 31 : version14 ? 29 : version12 ? 23 : version11 ? 21 : version10 ? 19 : version9 ? 14 : version7 ? 8 : version6 ? 7 : 6))) throw std::runtime_error("Invalid saved command.");
         if(!command && a==actions.end()) throw std::runtime_error("The save has an unknown action.");
         game.advance(at-last);
         if(game.phase()!=Phase::Playing) throw std::runtime_error("The save has actions after its ending.");
@@ -1735,6 +1737,7 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
             game.proposeTrade(argument,TradeBasket::decode(terms));
         }
         else if(command==37 && (argument!=-2 || version23)) game.socialAction(argument);
+        else if(command==38) game.storageAction(argument);
         else if(command!=0) throw std::runtime_error("Invalid saved command argument.");
         else game.request(static_cast<A>(a-actions.begin()));
         if(game.input().size()!=i+1) throw std::runtime_error("A saved command was invalid at this point in the sentence.");
@@ -1761,6 +1764,33 @@ std::uint64_t Game::digest() const {
         for(int n:d.edition) add(n);
         for(auto& row:d.changes) for(int n:row) add(n);
         for(auto& person:d.walkers) for(auto& walk:person) {add(walk.generation);add(walk.cell);for(int n:walk.notes) add(n);}
+    }
+    if(field_.clock.motion.enabled) {
+        const auto& m=field_.clock.motion;
+        add(24);add(m.keys);add(m.endurance);add(m.recovery);add(m.nextHazard);add(m.restUntil);
+        auto body=[&](const GalleryBody& b) {
+            for(int n:{b.x,b.y,b.previousX,b.previousY,b.vx,b.vy,b.breath,b.waypoint}) add(n);
+            add(b.running);add(b.winded);
+            for(int n:b.pack.rations) add(n);
+            for(int n:b.pack.finds) add(n);
+            for(int n:b.pack.tools) add(n);
+            for(const auto& stack:b.pack.condition.pieces) {add(stack.size());for(int n:stack) add(n);}
+        };
+        for(int n:m.plannedFood) add(n);
+        for(int n:m.plannedTools) add(n);
+        for(int n:m.conditioning) add(n);
+        body(m.eli);for(const auto& crew:m.crew) body(crew);
+    }
+    if(storageEnabled()) {
+        add(25);add(storage_.activeAssignment);add(storage_.fittingOrders.to_ulong());add(storage_.gymOrders);
+        for(int n:storage_.capacityTier) add(n);
+        for(int n:storage_.capacityOrders) add(n);
+        for(int n:storage_.residentOrders) add(n);
+        for(int n:storage_.residentFittings) add(n);
+        for(const auto& place:{&storage_.carry,&storage_.shared}) {
+            add(place->size());
+            for(const auto& unit:*place) {add(unit.id);add(unit.condition);}
+        }
     }
     if(socialLife_.occasionalBids) add(23);
     if(socialLife_.enabled) {
@@ -1901,7 +1931,7 @@ std::uint64_t Game::digest() const {
         for(const auto& scores:service_.training) for(auto t:scores) {add(t.skill);add(t.experience);}
         for(const auto* desk:{&service_.today,&service_.next}) {
             add(desk->day);add(desk->opensAt);add(desk->closesAt);add(desk->decideAt);add(desk->decided);
-            for(unsigned i=0;i<desk->crews.size();++i) {
+            for(int i=0;i<workListingCount();++i) {
                 const auto& crew=desk->crews[i];
                 add(desk->plan.work[i].start);add(desk->plan.work[i].end);
                 add(crew.residents.to_ulong());add(crew.applicants.to_ulong());add(crew.officialBriefing.to_ulong());

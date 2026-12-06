@@ -650,7 +650,8 @@ void Game::reportIncident() {
     log(Kind::SocialReport,{},person+(accepted ? (community_ ? 64 : 32) : 0));
 }
 void Game::updatePrisoners(int minute) {
-    for(auto& p:prison_.people) {
+    for(int id=0;id<inmateCount;++id) {
+        auto& p=prison_.people[id];
         if(!p.alive()) continue;
         p.hunger=std::max(0,p.hunger-5);p.thirst=std::max(0,p.thirst-7);
         p.rest=std::clamp(p.rest+(minute<415 ? 18 : -6),0,10000);
@@ -660,10 +661,13 @@ void Game::updatePrisoners(int minute) {
         else if(p.hunger>4500) p.health=std::min(10000,p.health+2);
         if(p.hunger<2700 || p.thirst<2700 || p.penalty) {
             p.mood=std::max(0,p.mood-5);p.distress=std::min(10000,p.distress+4);
-        } else {p.mood=std::min(10000,p.mood+2);p.distress=std::max(0,p.distress-1);}
+        } else {
+            const int furnished=storageEnabled() && minute<415 ? storage_.residentFittings[id] : 0;
+            p.mood=std::min(10000,p.mood+2+furnished);p.distress=std::max(0,p.distress-1);
+        }
         if(minute%60==0 && p.mood<350 && p.distress>9200 && prisonRandom(1000)<13) p.health=0;
     }
-    if(minute==1055 && !prison_.lockdown) {
+    if(!storageEnabled() && minute==1055 && !prison_.lockdown) {
         // Resident workgroups use the same payroll reserve as Eli's assignments.
         for(int i=0;i<inmateCount;++i) {
             auto& resident=prison_.people[i];

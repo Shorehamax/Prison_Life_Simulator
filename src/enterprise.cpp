@@ -310,6 +310,17 @@ std::string Game::doctorSummary() const {
         if(prison_.incident>=0 && prison_.incidentKind==0 && decisiveDamage_>0)
             out<<"The duty record describes an injury involving "<<personName(prison_.incident)<<".\n";
     }
+    if(field_.clock.motion.enabled && phase_==Phase::Dead) {
+        const std::string_view note=escapeRoute_>=0 && plan_.runs>0 ? "gallery_doctor_incident" :
+            need(N::Stamina)<2400 && !crisisDeath_ ? "gallery_doctor_fatigue" : "";
+        if(!note.empty()) {
+            const auto pool=writing_->communityWords.find(std::string(note));
+            if(pool!=writing_->communityWords.end()) {
+                const auto& lines=pool->second;
+                out<<lines[(seed_+unsigned(tick_/minuteSteps()))%lines.size()]<<"\n\n";
+            }
+        }
+    }
     if(phase_==Phase::Dead && escapeRoute_<0) {
         std::array<unsigned,5> order{0,1,2,3,4};
         std::stable_sort(order.begin(),order.end(),[&](auto a,auto b){return criticalMinutes_[a]>criticalMinutes_[b];});

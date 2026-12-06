@@ -4,7 +4,7 @@
 #include <array>
 #include <string>
 namespace wd {
-enum class EncounterAction { StartMaze, Move, Withdraw, AskPlan, Invite, ShowKit, Fight, Round, Train, BuyGear, Barter, Enable, Swap, FitGym, StopTraining, Count };
+enum class EncounterAction { StartMaze, Move, Withdraw, AskPlan, Invite, ShowKit, Fight, Round, Train, BuyGear, Barter, Enable, Swap, FitGym, StopTraining, Steer, Count };
 constexpr int encounterCode(EncounterAction a,int value=0) {return int(a)*16384+value;}
 struct ArenaGear {const char* name; int price, power, rarity;};
 inline constexpr std::array arenaGear{

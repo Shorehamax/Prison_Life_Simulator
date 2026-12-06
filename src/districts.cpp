@@ -104,6 +104,11 @@ void Game::walkDistricts(int minute) {
     if(minute%9) return;
     const int id=int((tick_/minuteSteps()/9+seed_)%actorCount);
     const auto& c=communityState_.contacts[id];
+    if(field_.clock.motion.enabled && id<inmateCount && c.onRoster && visitorHours(0) &&
+        (id+calendarDay())%3==0 && actorMovement(id).activity==ActorRoutine::Leisure) {
+        auto& fitness=field_.clock.motion.conditioning[id];
+        fitness=std::min(40,fitness+1);
+    }
     if(!c.onRoster || (!isWarden(id) && (!prison_.people[id].alive() || prison_.people[id].penalty || actorMovement(id).activity==ActorRoutine::Working))) return;
     const unsigned roll=hashCell(seed_+unsigned(tick_/minuteSteps())+id*731u);
     int k=roll%3;bool permitted=isWarden(id) || visitorHours(k);
@@ -155,6 +160,11 @@ void Game::districtBeat() {
             else {health_-=hit;e.line="The patrol pressed forward. Brace, respond, or surrender.";}
         }
         return;
+    }
+    if(d.motion.enabled) {
+        moveThroughGallery();
+        if(!e.maze) return;
+        moveGalleryCrew();
     }
     if(tick_-e.lastBeat<mazeStride) return;
     d.previous=e.cell;

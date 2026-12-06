@@ -6,7 +6,6 @@
 #include <vector>
 
 namespace wd {
-constexpr int serviceJobs=facilityJobs+1;
 constexpr int garmentCount=18;
 enum class GarmentKind { Top, Trousers, Shoes };
 enum class GarmentState { Missing, InLocker, Queued, InWash };

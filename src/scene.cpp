@@ -2050,7 +2050,7 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
     const auto& setting=roomMotion_.level;
     const auto& shift=game.shift();
     const bool store=game.shopping();
-    const bool stockFloor=game.operations() && shift.job==Action::Stockroom && game.atWork() && game.facilityOpen(PublicPlace::Shop);
+    const bool stockFloor=game.operations() && shift.job==Action::Stockroom && game.atWork() && (game.facilityOpen(PublicPlace::Shop) || game.shopCleaning());
     const bool dining=game.publicPlace()==PublicPlace::Dining;
     const bool common=game.publicPlace()==PublicPlace::Common;
     const bool gym=game.publicPlace()==PublicPlace::Gym;

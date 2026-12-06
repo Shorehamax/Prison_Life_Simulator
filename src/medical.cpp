@@ -306,6 +306,13 @@ std::string Game::medicalReport() const {
     }
     out<<(operations_ ? "\nCurrent condition / " : "\nLive readings / ")<<clock()<<"\n";
     if(crisisWarning()) out<<"Eli has reported feeling unsafe alone. Arrange medical contact promptly.\n\n";
+    if(field_.clock.motion.enabled && !isTerminal(phase_) && (field_.clock.motion.endurance>0 || plan_.runs>0)) {
+        const auto pool=writing_->communityWords.find(grade(reading,M::Stamina)>0 ? "gallery_clinic_breath" : "gallery_clinic_ready");
+        if(pool!=writing_->communityWords.end()) {
+            const auto& lines=pool->second;
+            out<<"Exertion and recovery\n"<<lines[(seed_+record.request*13u+plan_.runs)%lines.size()]<<"\n\n";
+        }
+    }
     if(isTerminal(phase_)) {
         out<<conditionWords()<<"\n";
         return out.str();

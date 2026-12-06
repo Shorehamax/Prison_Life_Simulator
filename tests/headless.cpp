@@ -12,6 +12,61 @@
 
 namespace wd {
 struct Verification {
+    static int treasury(const Game& g) {return g.prison_.wallet;}
+    static void stockTakeaway(Game& g,int meal) {
+        g.prison_.place=PublicPlace::Dining;g.prison_.plan.meals[0]={480,900};
+        g.prison_.mealService=0;g.prison_.mealMenu[0]=meal;g.prison_.foodStock[meal]=20;
+        g.service_.tray.finished=true;
+    }
+    static void fillCarry(Game& g,int id,int count) {
+        for(int i=0;i<count;++i) g.storage_.carry.push_back({id});
+    }
+    static void putInLocker(Game& g,int id,int count) {
+        for(int i=0;i<count;++i) g.stowItem(StorageSite::Cell,{id});
+    }
+    static void completeInstallation(Game& g) {
+        g.storage_.activeAssignment=installationJob;
+        g.settleServiceWork(Action::Repair,true);
+        g.storage_.activeAssignment=-1;
+    }
+    static void emptyShift(Game& g,int job) {
+        g.service_.today.plan.work[job]={480,490};
+        g.service_.today.crews[job].seats=1;
+        g.coverShift(job,490);
+    }
+    static NoticeDay postNextDesk(Game& g) {
+        g.postWorkDesk(g.calendarDay()+2);
+        return g.service_.next.plan;
+    }
+    static void stageApplicants(Game& g,int job,bool qualified) {
+        auto& desk=g.service_.next;
+        desk={};desk.plan.work[job]={500,600};
+        desk.crews[job].seats=1;desk.crews[job].eliApplied=true;
+        if(qualified) g.service_.training[inmateCount][int(g.workFamily(job))]={1500,1800};
+        g.decideApplications();
+    }
+    static void galleryTrainingEquipment(Game& g) {g.encounters_.cellEquipment=3;}
+    static void galleryFood(Game& g,Goods good,int count) {
+        for(int i=0;i<count;++i) g.changePersonalGood(good,1);
+    }
+    static void galleryTake(Game& g,int actor=eliSlot) {g.mapDiscovery(g.encounters_.cell,actor);}
+    static void putGalleryFinds(Game& g,int actor,int item,int count) {
+        auto& motion=g.field_.clock.motion;
+        (actor==eliSlot ? motion.eli : motion.crew[actor]).pack.finds[item]=count;
+        g.totalGalleryFinds(false);
+    }
+    static void shapeGalleryTrack(Game& g) {
+        auto& p=g.plan_;
+        for(int x=1;x<p.width-1;++x) for(int y=1;y<=2;++y) p.tiles[y*p.width+x]='.';
+        for(auto& officer:g.encounters_.guards) officer.actor=-1;
+    }
+    static void addGalleryLeader(Game& g,int id) {
+        auto& p=g.plan_;
+        p.leader=id;
+        p.members[id].cell=g.encounters_.cell;
+        g.spawnGalleryBodies();
+    }
+    static void galleryClosing(Game& g,int close) {g.prison_.plan.common={480,close};}
     static void galleryPass(Game& g,int k) {
         (k==0 ? g.prison_.plan.common : g.prison_.plan.shop)={480,1000};
         g.prison_.lockdown=false;
@@ -2166,6 +2221,197 @@ void liveGalleries(const std::shared_ptr<Writing>& writing,const std::filesystem
     std::cout<<"PASS  Live gallery controls, stationary patrols, three persistent charts, lawful hours, explicit theft, patrol rulings, completed renovations and crew sketches.\n";
 }
 
+void freeGalleryMovement(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    Game base(writing,12,14,false,true,true,true,0,true,true,true,true,true,true,true);
+    base.begin();base.encounter(encounterCode(EncounterAction::Enable));base.planAction(planCode(PlanAction::Enable));
+    base.fieldAction(fieldCode(FieldAction::Enable));base.fieldAction(fieldCode(FieldAction::LiveClock));
+    base.fieldAction(fieldCode(FieldAction::FreeMotion));
+    auto steer=[](Game& g,int input){g.encounter(encounterCode(EncounterAction::Steer,input));};
+
+    auto replay=base;replay.fieldAction(fieldCode(FieldAction::Survey));
+    const int cell=replay.encounters().cell;
+    const int input=replay.mazeTile(cell+1)=='#' ? galleryDown : galleryRight;
+    steer(replay,input);replay.advance(3);
+    const auto& recorded=replay.field().clock.motion.eli;
+    expect(replay.encounters().cell==cell && (recorded.x%galleryUnit!=galleryUnit/2 || recorded.y%galleryUnit!=galleryUnit/2),
+        "Free steering failed to move within the starting square.");
+    replay.save(save);
+    auto restored=Game::load(writing,save);
+    expect(restored.field().clock.motion.eli.x==recorded.x && restored.field().clock.motion.eli.y==recorded.y &&
+        restored.digest()==replay.digest(),"A mid-stride reload changed the running state or position.");
+    steer(replay,0);replay.advance(5);
+    const auto stopped=recorded;
+    replay.advance(6);
+    expect(recorded.x==stopped.x && recorded.y==stopped.y,"Releasing the movement key kept Eli moving.");
+
+    auto track=base;Verification::galleryPass(track,0);track.fieldAction(fieldCode(FieldAction::Survey));
+    Verification::shapeGalleryTrack(track);
+    auto diagonal=track;steer(diagonal,galleryRight|galleryDown);diagonal.advance(8);
+    const auto& cross=diagonal.field().clock.motion.eli;
+    const auto& start=track.field().clock.motion.eli;
+    expect(cross.x>start.x && cross.y>start.y,"Two held directions did not produce a diagonal.");
+    steer(diagonal,galleryUp);diagonal.advance(65);
+    expect(diagonal.field().clock.motion.eli.y>=galleryUnit+galleryUnit*21/100,"Continuous movement passed through a wall.");
+
+    auto walk=track,run=track;
+    steer(walk,galleryRight);steer(run,galleryRight|gallerySprint);
+    walk.advance(30);run.advance(30);
+    const auto& fast=run.field().clock.motion.eli;
+    expect(fast.running && fast.x>walk.field().clock.motion.eli.x &&
+        fast.breath<walk.field().clock.motion.eli.breath && run.needs()[int(N::Stamina)]<walk.needs()[int(N::Stamina)],
+        "Sprinting did not trade stamina for speed.");
+    run.advance(12);
+    steer(run,0);run.advance(27);const int breath=fast.breath;run.advance(30);
+    expect(fast.breath>breath && !fast.running,"Resting did not recover sprint stamina.");
+
+    auto paced=track;
+    Verification::addGalleryLeader(paced,0);
+    steer(paced,galleryRight|gallerySprint);paced.advance(20);
+    const auto& leader=paced.field().clock.motion.crew[0];
+    expect(paced.plan().leader==0 && leader.x>start.x && leader.breath<10000,
+        "A resident-led crew failed to move with Eli's sprint signal.");
+
+    Verification::galleryClosing(track,493);
+    expect(track.lawfulSurvey() && track.galleryMinutesLeft()==13,"Public hours showed the wrong time to close.");
+    track.advance(2*track.minuteSteps());
+    expect(track.lawfulSurvey() && track.galleryMinutesLeft()==11,"Last-call warning did not follow the clock.");
+    track.advance(11*track.minuteSteps());
+    expect(!track.lawfulSurvey() && track.galleryMinutesLeft()==0,"The pass stayed lawful after closure.");
+
+    auto supply=base;
+    Verification::galleryFood(supply,Goods::Apple,2);
+    const int apples=supply.personalStock(Goods::Apple);
+    supply.fieldAction(fieldCode(FieldAction::Provision,eliSlot,1));
+    supply.fieldAction(fieldCode(FieldAction::Provision,eliSlot,1));
+    expect(supply.packWeight(eliSlot)==2*rationWeight[0],"Packing food did not count toward the load.");
+    supply.fieldAction(fieldCode(FieldAction::Survey));
+    expect(supply.galleryPack(eliSlot).rations[0]==2 && supply.personalStock(Goods::Apple)==apples-2,
+        "Departing did not move the food out of personal stock.");
+    supply.fieldAction(fieldCode(FieldAction::EatRation,eliSlot,0));
+    expect(supply.galleryPack(eliSlot).rations[0]==1 && supply.personalStock(Goods::Apple)==apples-2,
+        "Eating a ration did not consume it from the pack.");
+    supply.fieldAction(fieldCode(FieldAction::ComeHome));
+    expect(supply.personalStock(Goods::Apple)==apples-1,"An unused ration did not return correctly.");
+
+    auto loads=base;loads.fieldAction(fieldCode(FieldAction::Survey));
+    Verification::addGalleryLeader(loads,0);
+    const int finds=loads.packCapacity(eliSlot)/findWeight[11];
+    Verification::putGalleryFinds(loads,eliSlot,11,finds);
+    Verification::galleryTile(loads,'l');Verification::galleryTake(loads);
+    expect(loads.galleryPack(eliSlot).finds[11]==finds && loads.mazeTile(loads.encounters().cell)=='l',
+        "A full pack swallowed a find instead of leaving it on the map.");
+    Verification::galleryTake(loads,0);
+    expect(loads.galleryPack(0).finds[11]==1 && loads.packWeight(0)==findWeight[11],
+        "The leader could not carry a find in their own pack.");
+    loads.fieldAction(fieldCode(FieldAction::DiscardFind,eliSlot,11));
+    expect(loads.galleryPack(eliSlot).finds[11]==finds-1 && loads.galleryPack(0).finds[11]==1,
+        "Discarding a find changed another person's inventory.");
+    loads.fieldAction(fieldCode(FieldAction::ComeHome));
+    expect(!loads.plan().live && !loads.galleryPack(0).finds[11],
+        "Returning left a second copy of the finds in the expedition pack.");
+
+    const int available=base.galleryBreathLimit(),loadLimit=base.packCapacity(eliSlot);
+    Verification::galleryTrainingEquipment(base);
+    base.encounter(encounterCode(EncounterAction::Train,0));
+    base.advance(9*base.minuteSteps());
+    expect(base.field().clock.motion.recovery>0 && base.galleryBreathLimit()>available && base.packCapacity(eliSlot)>loadLimit,
+        "Cell training did not improve endurance, recovery and carrying capacity.");
+    std::cout<<"PASS  Free movement, diagonal input, wall collision, sprint stamina, NPC-led crew, training, visiting hours, individual pack limits and mid-stride replay.\n";
+}
+
+void sharedStorageAndOrders(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    using O=StorageAction;using S=StorageSite;using Item=StorageKind;
+    Game g(writing,12,14,false,true,true,true,0,true,true,true,true,true,true,true);
+    g.setProperty(1<<10);g.begin();
+    g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));
+    g.fieldAction(fieldCode(FieldAction::Enable));g.fieldAction(fieldCode(FieldAction::LiveClock));
+    g.fieldAction(fieldCode(FieldAction::FreeMotion));g.storageAction(storageCommand(O::Enable));
+    const int apple=storageId(Item::Property,10),bread=storageId(Item::Food,27);
+    const auto move=[&](Game& game,int id,S from,S to,bool stack=false) {
+        return game.storageAction(storageCommand(stack ? O::MoveStack : O::Move,id,3*int(from)+int(to)));
+    };
+    expect(g.storedCount(S::Cell,apple)==2,"The initial storage ledger omitted intake items.");
+    move(g,apple,S::Cell,S::Carry);
+    expect(g.storedCount(S::Carry,apple)==1 && g.storedCount(S::Cell,apple)==1 &&
+        g.storageWeight(S::Carry)==g.itemWeight(apple),"Dragging one item changed the wrong stock or weight.");
+    move(g,apple,S::Cell,S::Carry,true);
+    expect(g.storedCount(S::Carry,apple)==2 && g.storedCount(S::Cell,apple)==0,"Stack transfer failed.");
+    g.fieldAction(fieldCode(FieldAction::Ledger,eliSlot,1));
+    move(g,apple,S::Carry,S::Team);
+    move(g,apple,S::Team,S::Carry);
+    expect(g.storedCount(S::Carry,apple)==2 && g.storedCount(S::Team,apple)==0,"Team storage lost or duplicated private stock.");
+    g.fieldAction(fieldCode(FieldAction::Ledger));
+    g.save(save);expect(Game::load(writing,save).digest()==g.digest(),"Storage transfer replay lost an item.");
+
+    auto full=g;
+    Verification::fillCarry(full,storageId(Item::Food,0),9);
+    Verification::putInLocker(full,bread,2);
+    move(full,bread,S::Cell,S::Carry);
+    expect(full.storedCount(S::Carry,bread)==0 && full.storedCount(S::Cell,bread)==2,
+        "An overweight transfer removed the source item.");
+
+    g.developer(DevAction::Credits,0,95);
+    const auto open=g.dailyPlan(0).shop.open;
+    g.advance((open-480)*g.minuteSteps());
+    g.homeAction(HomeAction::Transfer,int(PublicPlace::Shop));g.advance(200);
+    expect(g.shopping(),"The storage test could not reach the shop checkout.");
+    const int soap=storageId(Item::Supply,int(Supply::Soap)),thread=storageId(Item::Supply,int(Supply::Thread));
+    const int soapLeft=g.storedCount(S::Cell,soap),threadLeft=g.storedCount(S::Cell,thread);
+    const int before=g.credits();
+    g.storageAction(storageCommand(O::Purchase,soap,int(S::Carry)));
+    g.storageAction(storageCommand(O::Purchase,thread,int(S::Cell)));
+    expect(g.storedCount(S::Carry,soap)==2 && g.storedCount(S::Cell,soap)==soapLeft &&
+        g.storedCount(S::Cell,thread)==threadLeft+2 && g.credits()==before-supplies[int(Supply::Soap)].price-supplies[int(Supply::Thread)].price,
+        "The destinations did not match the paid shop receipt.");
+    const int wash=storageId(Item::Wash,0),washLeft=g.storedCount(S::Cell,wash);
+    g.storageAction(storageCommand(O::Purchase,wash,int(S::Carry)));
+    expect(g.storedCount(S::Carry,wash)==2 && g.storedCount(S::Cell,wash)==washLeft,
+        "A carried wash product was split between destinations.");
+    auto noRoom=g;
+    Verification::fillCarry(noRoom,storageId(Item::Food,0),9);
+    const int balance=noRoom.credits(),vendor=noRoom.vendorAvailable(1,int(Supply::Soap));
+    noRoom.storageAction(storageCommand(O::Purchase,soap,int(S::Carry)));
+    expect(noRoom.credits()==balance && noRoom.vendorAvailable(1,int(Supply::Soap))==vendor &&
+        noRoom.storedCount(S::Carry,soap)==2,"A rejected purchase changed stock or credits.");
+    const int fitting=int(CellUpgrade::Hooks),room=g.storageCapacity(S::Cell),shared=g.storageCapacity(S::Team);
+    g.installUpgrade(fitting);
+    g.storageAction(storageCommand(O::OrderCapacity,0,int(S::Cell)));
+    g.storageAction(storageCommand(O::OrderCapacity,0,int(S::Team)));
+    expect(g.hasFittingOrder(fitting) && !g.installed(CellUpgrade(fitting)) && g.storageCapacity(S::Cell)==room &&
+        g.storageCapacity(S::Team)==shared,"An upgrade became active before it was installed.");
+    g.save(save);expect(Game::load(writing,save).digest()==g.digest(),"Paid orders or carried purchases were lost on reload.");
+    auto desk=g;
+    expect(Verification::postNextDesk(desk).work[installationJob].start>=0,"Paid orders failed to create installation work on the next form.");
+    Verification::completeInstallation(g);
+    expect(g.installed(CellUpgrade(fitting)) && !g.hasFittingOrder(fitting) &&
+        g.storageCapacity(S::Cell)>room && g.storageCapacity(S::Team)>shared,"Finishing installation did not activate the upgrades.");
+
+    auto lunch=g;
+    Verification::stockTakeaway(lunch,0);
+    lunch.visitShop(false);lunch.advance(130);
+    Verification::stockTakeaway(lunch,0);
+    const int stored=lunch.storedCount(S::Cell,storageId(Item::Food,0)),carried=lunch.storedCount(S::Carry,storageId(Item::Food,0));
+    lunch.storageAction(storageCommand(O::Purchase,storageId(Item::Food,0),int(S::Cell)));
+    lunch.storageAction(storageCommand(O::Purchase,storageId(Item::Food,0),int(S::Carry)));
+    expect(lunch.storedCount(S::Cell,storageId(Item::Food,0))==stored+1 &&
+        lunch.storedCount(S::Carry,storageId(Item::Food,0))==carried+1,"Canteen delivery and carry choices did not separate takeaway.");
+
+    auto rota=g;
+    expect(rota.dailyPlan(1).work[ledgerReconciliationJob].start<0 && rota.assignmentRate(ledgerReconciliationJob)>rota.assignmentRate(shopCleaningJob),
+        "High-paying work opened too early or had no pay premium.");
+    Verification::stageApplicants(rota,ledgerReconciliationJob,false);
+    expect(!rota.workCrew(ledgerReconciliationJob,true).eli,"An unqualified applicant received a specialist job.");
+    Verification::stageApplicants(rota,ledgerReconciliationJob,true);
+    expect(rota.workCrew(ledgerReconciliationJob,true).eli,"The desk rejected a qualified sole applicant.");
+    const int fund=Verification::treasury(rota);
+    Verification::emptyShift(rota,ledgerReconciliationJob);
+    expect(Verification::treasury(rota)==fund,"A vacant specialist shift used officer funds.");
+    Verification::emptyShift(rota,shopCleaningJob);
+    expect(Verification::treasury(rota)<fund-rota.assignmentRate(shopCleaningJob)*3,
+        "An unstaffed essential shift did not use the higher officer cost.");
+    std::cout<<"PASS  Weighted storage, two checkout destinations, shared transfers, deferred installations, gated assignments, officer coverage and replay.\n";
+}
+
 void occasionalBids(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
     const auto start=[&](unsigned seed) {
         Game g(writing,seed,8,false,true,true,true,0,true,true,true,true,true,true,true);
@@ -2483,7 +2729,7 @@ int main(int argc,char** argv) try {
     }} cleanup{saves};
     std::cout<<"PASS  Validated "<<writing->lines().size()<<" distinct authored lines and report fragments.\n";
     physics(); replay(writing,saves); allActions(writing); survival(writing,saves); medicine(writing); narrative(writing);
-    modern(writing,saves); dailyVariety(writing,saves); workEmergencies(writing,saves); stagedCare(writing,saves); progressionAndEnvironment(writing,saves); renovations(writing,saves); medicalReports(writing,saves); balancedWorkAndCare(writing,saves); expandedEconomy(writing,saves); communalPrison(writing,saves); communityPrison(writing,saves); prisonServices(writing,saves); clinicAndTravel(writing,saves); dailyApplications(writing,saves); optionalShowerSupplies(writing,saves); queuedActivities(writing,saves); refinedServices(writing,saves); morningRegistration(writing,saves); tougherSurvival(writing); newRoutines(writing,saves); wingEncounters(writing,saves); plannedOperations(writing,saves); fieldSessions(writing,saves); marketAndFoley(writing,saves); liveGalleries(writing,saves); occasionalBids(writing,saves); socialVisits(writing,saves); escapeScenarios(writing,saves); deathSentences(writing,saves);
+    modern(writing,saves); dailyVariety(writing,saves); workEmergencies(writing,saves); stagedCare(writing,saves); progressionAndEnvironment(writing,saves); renovations(writing,saves); medicalReports(writing,saves); balancedWorkAndCare(writing,saves); expandedEconomy(writing,saves); communalPrison(writing,saves); communityPrison(writing,saves); prisonServices(writing,saves); clinicAndTravel(writing,saves); dailyApplications(writing,saves); optionalShowerSupplies(writing,saves); queuedActivities(writing,saves); refinedServices(writing,saves); morningRegistration(writing,saves); tougherSurvival(writing); newRoutines(writing,saves); wingEncounters(writing,saves); plannedOperations(writing,saves); fieldSessions(writing,saves); marketAndFoley(writing,saves); liveGalleries(writing,saves); freeGalleryMovement(writing,saves); sharedStorageAndOrders(writing,saves); occasionalBids(writing,saves); socialVisits(writing,saves); escapeScenarios(writing,saves); deathSentences(writing,saves);
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<"FAIL  "<<e.what()<<'\n';

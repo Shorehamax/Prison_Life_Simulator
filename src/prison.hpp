@@ -21,6 +21,9 @@ struct Food {
     std::array<int,3> flavours;
 };
 constexpr int foodCount=32, inmateCount=26, flavoursCount=13, facilityJobs=16;
+constexpr int originalServiceJobs=facilityJobs+1;
+constexpr int installationJob=17, shopCleaningJob=18, kitchenSanitationJob=19, inventoryAuditJob=20,
+    equipmentCalibrationJob=21, ledgerReconciliationJob=22, serviceJobs=23;
 extern const std::array<Food,foodCount> foods;
 struct Prisoner {
     int hunger{}, thirst{}, rest{}, mood{}, distress{}, health=10000;
@@ -33,7 +36,7 @@ struct WorkSlot { int start=-1, end=-1; };
 struct NoticeDay {
     std::array<TimeWindow,3> meals;
     TimeWindow shop, common, shower;
-    std::array<WorkSlot,facilityJobs+1> work;
+    std::array<WorkSlot,serviceJobs> work;
     int emergency=-1, kind{}, renovation=-1;
 };
 enum class LootType { None, Trade, Food, Property };

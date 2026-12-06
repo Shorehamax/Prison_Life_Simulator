@@ -7,6 +7,7 @@
 #include "community.hpp"
 #include "operations.hpp"
 #include "field.hpp"
+#include "storage.hpp"
 #include "encounter.hpp"
 #include <array>
 #include <bitset>
@@ -163,7 +164,7 @@ extern const std::array<Property,12> properties;
 struct Shift {
     Action job=Action::Count;
     unsigned pattern{};
-    int round{}, errors{}, cursor{}, target{}, value{}, step{}, lastChoice=1, lastResult{};
+    int round{}, errors{}, cursor{}, target{}, value{}, step{}, lastChoice=1, lastResult{}, assignment=-1;
     ShiftStage stage{};
     Tick stageSince{}, gestureAt=-1000;
     Vec doorStart{};
@@ -174,7 +175,7 @@ extern const std::array<const char*,3> escapeNames;
 struct JobInfo { const char* room; int rate, reward, exertion; };
 extern const std::array<Action,10> jobs;
 extern const std::array<Action,6> premiumJobs;
-constexpr int jobCount=serviceJobs;
+constexpr int jobCount=originalServiceJobs;
 struct Licence { int item, fee; };
 extern const std::array<Licence,6> licences;
 enum class MarketStage { Away, Entering, Inside, Leaving };
@@ -264,8 +265,29 @@ public:
     void chooseDiningTable(int table);
     int filedForms() const;
     bool operations() const {return operations_;}
-    int workListingCount() const {return operations_ ? serviceJobs : facilityJobs;}
+    int workListingCount() const {return operations_ ? (storageEnabled() ? serviceJobs : originalServiceJobs) : facilityJobs;}
     Action jobAt(int index) const;
+    int activeWorkAssignment() const;
+    int assignmentRate(int job) const;
+    bool essentialAssignment(int job,const NoticeDay& plan) const;
+    bool laterAssignment(int job) const;
+    bool shopCleaning() const;
+
+    bool storageEnabled() const {return storage_.enabled;}
+    bool hasFittingOrder(int index) const {return storage_.fittingOrders.test(index);}
+    int storageTier(StorageSite site) const;
+    bool capacityOrdered(StorageSite site) const;
+    int capacityOrderPrice(StorageSite site) const;
+    bool canAccessStorage(StorageSite site) const;
+    int storageWeight(StorageSite site) const;
+    int storageCapacity(StorageSite site) const;
+    int storedCount(StorageSite site,int id) const;
+    std::vector<int> storedItems(StorageSite site) const;
+    std::string storageName(int id) const;
+    std::string_view storageHint(int id) const;
+    static int storageKitId(int kit);
+    int itemWeight(int id) const;
+    std::string storageAction(int code);
     const AssignedCrew& workCrew(int index,bool tomorrow) const;
     std::string workApplicationBarrier(int job,ApplyMode mode) const;
     void applyForWork(int job,ApplyMode mode);
@@ -475,6 +497,13 @@ public:
     std::string exchangeCondition(int actor,int id,bool mine,int first=0,int count=1) const;
     void fieldAction(int code);
     bool visitorHours(int district) const;
+    int galleryMinutesLeft() const;
+    int galleryBreathLimit() const;
+    int packCapacity(int id) const;
+    int packWeight(int id) const;
+    const GalleryPack& galleryPack(int id) const;
+    bool fieldPackingAvailable(int id) const;
+    std::string galleryDescription() const;
     bool lawfulSurvey() const;
     int renovationDistrict(Tick day) const;
     static constexpr int mazeStride=9;
@@ -695,6 +724,14 @@ private:
     bool classic_{},deathSentence_{},expanded_{},choreography_{},progressive_{},renovations_{},balanced_{},enterprise_{},communal_{},community_{},operations_{},dailyFormLimits_{},initialDeathSentence_{};
     PrisonState prison_;
     ServiceState service_;
+    StorageState storage_;
+    int rawCellCount(int id) const;
+    int sharedKitIndex(int id) const;
+    int canStow(StorageSite site,int id) const;
+    StoredItem takeStored(StorageSite site,int id);
+    void stowItem(StorageSite site,StoredItem item);
+    bool installationPending() const;
+    void finishInstallations();
     CommunityState communityState_;
     std::string contactLine_, contactLabel_;
     std::bitset<int(CellUpgrade::Count)> upgrades_;
@@ -752,6 +789,12 @@ private:
     std::string shareSketch(int actor,int district,bool paid);
     void patrolRuling();
     void districtBeat();
+    void spawnGalleryBodies();
+    void moveThroughGallery();
+    void stopGallery();
+    void moveGalleryCrew();
+    bool finishGalleryExit();
+    void assessGalleryHazard();
     std::string fieldVoice(int id,int subject);
     void observeField();
     void enterField();
@@ -761,7 +804,11 @@ private:
     void finishShares();
     std::string fieldReport(int id,int topic,bool paid);
     void relayBrief(int actor);
-    void mapDiscovery(int cell);
+    void mapDiscovery(int cell,int carrier=eliSlot);
+    void fieldSupplies(FieldAction action,int id,int item);
+    void returnGalleryPacks();
+    bool addGalleryReward(int item);
+    void totalGalleryFinds(bool returnedOnly);
     int activeCrewSize() const;
     int fieldPatrolGoal(int guard) const;
     bool deployable(int id) const;
