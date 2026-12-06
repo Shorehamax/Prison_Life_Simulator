@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "score.hpp"
 #include <bit>
 #include <fstream>
 #include <iostream>
@@ -38,7 +39,13 @@ struct Audio::Output {
     int (*queued)(AudioStream*){};
     bool (*put)(AudioStream*,const void*,int){};
     AudioStream* stream{};
-    bool initialized{}, previousMute{};
+    bool initialized{}, previousMute{}, previousMusicMute{};Score music;Foley effects;
+    TapePlayback lastTape{};
+    std::vector<std::int16_t> narrator;
+    double tapeCursor{};
+    int lastStep{},lastActionBeat=-1,mazeTurn=-1,shields=-1;
+    unsigned lastRequest{};
+    bool alarm{};
     std::map<std::string,Clip,std::less<>> bank;
     std::ifstream voiceData;
     Clip speaking{};
@@ -47,7 +54,7 @@ struct Audio::Output {
     Tick currentExpiry{}, previousTick{};
     unsigned rng=0x3cba7621u;
     std::uint64_t samples{};
-    float noise{}, lowNoise{}, foley{}, ring{}, foleyPhase{}, footPhase{};
+    float noise{},lowNoise{};
     std::size_t eventCursor{};
     unsigned submitted{};
 
@@ -60,10 +67,18 @@ struct Audio::Output {
         return pointer!=nullptr;
     }
     void start(const std::filesystem::path& assets);
-    void update(const Game& g,bool muted);
+    void update(const Game& g,bool muted,bool musicMuted,TapePlayback tape);
     ~Output();
 };
 void Audio::Output::start(const std::filesystem::path& assets) {
+    // The baked orientation track is 16-bit, mono, little-endian PCM in a canonical WAV.
+    std::ifstream narration(assets/"tutorial.wav",std::ios::binary|std::ios::ate);
+    const auto bytes=static_cast<std::streamoff>(narration.tellg());
+    if(bytes>44 && (bytes-44)%2==0) {
+        narrator.resize((bytes-44)/2);narration.seekg(44);
+        if(!narration.read(reinterpret_cast<char*>(narrator.data()),bytes-44)) narrator.clear();
+        if constexpr(std::endian::native==std::endian::big) for(auto& v:narrator) {auto u=static_cast<std::uint16_t>(v);v=static_cast<std::int16_t>((u>>8)|(u<<8));}
+    }
     std::ifstream index(assets/"voice.txt");
     voiceData.open(assets/"voice.pcm",std::ios::binary|std::ios::ate);
     int rate{};
@@ -104,14 +119,25 @@ Audio::Output::~Output() {
     if(library) dlclose(library);
 #endif
 }
-void Audio::Output::update(const Game& g,bool muted) {
+void Audio::Output::update(const Game& g,bool muted,bool musicMuted,TapePlayback tape) {
     const auto& subtitle=g.subtitle();
-    if(muted!=previousMute || g.tick()<previousTick) {
-        clear(stream); speaking={}; phrases.clear(); foley=0; currentLine.clear(); currentExpiry=0;
+    const bool discontinuity=g.tick()<previousTick || tape.active!=lastTape.active;
+    const bool transport=tape.active && (lastTape.paused!=tape.paused || lastTape.scrubbing!=tape.scrubbing ||
+        lastTape.rate!=tape.rate || lastTape.seek!=tape.seek || (tape.seconds<lastTape.seconds && tape.rate>0 && !tape.scrubbing));
+    if(discontinuity || transport || muted!=previousMute || musicMuted!=previousMusicMute) {
+        clear(stream);speaking={};phrases.clear();currentLine.clear();currentExpiry=0;tapeCursor=tape.seconds;
+        if(discontinuity || muted) {effects.reset();lastActionBeat=-1;mazeTurn=-1;}
+        if(tape.active && !lastTape.active && !muted) effects.trigger(Sound::Television);
     }
-    previousTick=g.tick(); previousMute=muted;
-    if(g.events().size()<eventCursor) eventCursor=0;
-    if(subtitle.id!=currentLine || subtitle.expires!=currentExpiry) {
+    if(tape.active && lastTape.active && !muted && !transport && !tape.scrubbing && !tape.paused && tape.rate==1) {
+        static constexpr std::pair<float,Sound> accents[]={{1,Sound::Television},{16,Sound::Latch},{32,Sound::Switch},{46,Sound::Paper},
+            {61,Sound::Dish},{74,Sound::Coins},{92,Sound::Pencil},{108,Sound::Tool},{125,Sound::Fabric},{136,Sound::Bell},
+            {152,Sound::Keys},{168,Sound::Step},{182,Sound::Block},{198,Sound::Paper},{217,Sound::Chime}};
+        for(auto [at,cue]:accents) if(lastTape.seconds<at && tape.seconds>=at) effects.trigger(cue);
+    }
+    lastTape=tape;previousTick=g.tick();previousMute=muted;previousMusicMute=musicMuted;
+    if(g.events().size()<eventCursor || discontinuity) eventCursor=g.events().size();
+    if(!tape.active && (subtitle.id!=currentLine || subtitle.expires!=currentExpiry)) {
         currentLine=subtitle.id; currentExpiry=subtitle.expires;
         phrases.clear(); speaking={};
         if(!muted && (g.tick()<currentExpiry || g.phase()==Phase::Released)) {
@@ -122,72 +148,106 @@ void Audio::Output::update(const Game& g,bool muted) {
             }
         }
     }
+    std::array<bool,int(Sound::Count)> recent{};
     for(;eventCursor<g.events().size();++eventCursor) {
-        const auto& e=g.events()[eventCursor];
-        if(e.tick+3<g.tick()) continue;
-        if(e.kind==Kind::CellImproved) {foley=.12f;ring=.39f;foleyPhase=0;}
-        if(e.kind==Kind::TapOpened || e.kind==Kind::ToiletFlushed) {foley=.17f;ring=.08f;foleyPhase=0;}
-        if(e.kind==Kind::MealServed || e.kind==Kind::MealBite) {foley=.12f;ring=.78f;foleyPhase=0;}
-        if(e.kind==Kind::ShirtFetched || e.kind==Kind::ShirtStowed || e.kind==Kind::TowelUsed) {foley=.08f;ring=.05f;foleyPhase=0;}
-        if(e.kind==Kind::Arrived || e.kind==Kind::Departed || e.kind==Kind::ShiftDeparture || e.kind==Kind::ShiftReturn) { foley=.31f; ring=.18f; foleyPhase=0; }
-        if(e.kind==Kind::Completed && (drinkAction(e.action) || e.action==Action::Meal)) { foley=.18f; ring=.54f; foleyPhase=0; }
-        if(e.kind==Kind::Completed && (e.action==Action::WindowOpen || e.action==Action::WindowClose)) {
-            foley=.20f; ring=.31f; foleyPhase=0;
-        }
+        const auto& event=g.events()[eventCursor];if(tape.active || muted || event.tick+45<g.tick()) continue;
+        auto effect=eventSound(event);
+        if(!recent[int(effect)]) {effects.trigger(effect);recent[int(effect)]=true;}
     }
-    if(muted || queued(stream)>6144) return;
-    const float foot=g.visual().step;
-    if(g.visual().pose==Pose::Walking && std::floor(foot/pi)>std::floor(footPhase/pi)) {
-        foley=.15f; ring=.08f; foleyPhase=0;
+    if(!muted && !tape.active) {
+        const int step=int(std::floor(g.visual().step/pi));
+        if(step!=lastStep && g.visual().pose==Pose::Walking) effects.trigger(Sound::Step);
+        lastStep=step;
+        const auto& task=g.current();const int beat=int(task.elapsed/46);
+        if(task.request.id && beat && (lastRequest!=task.request.id || beat!=lastActionBeat) && g.visual().pose!=Pose::Walking) {
+            auto effect=activitySound(task.request.action);
+            if(effect==Sound::Page || effect==Sound::Pencil || effect==Sound::Broom || effect==Sound::Brush || effect==Sound::Stretch || effect==Sound::Tool)
+                effects.trigger(effect);
+        }
+        lastActionBeat=beat;lastRequest=task.request.id;
+        const auto& encounter=g.encounters();
+        if(encounter.maze && encounter.turn!=mazeTurn) {
+            if(mazeTurn>=0 && encounter.shields<shields) effects.trigger(Sound::Block);
+            if(g.field().noticed && !alarm) effects.trigger(Sound::Alarm);
+            mazeTurn=encounter.turn;shields=encounter.shields;alarm=g.field().noticed;
+        } else if(!encounter.maze) {mazeTurn=-1;alarm=false;}
     }
-    footPhase=foot;
-    std::array<std::int16_t,1536> block{}, dialogue{};
-    for(std::size_t written=0;written<dialogue.size();) {
-        if(!speaking.length) {
-            if(phrases.empty()) break;
-            speaking=phrases.front();
-            phrases.pop_front();
+    if(muted && musicMuted) return;
+    constexpr int blockSize=736; // 33 ms, with at most two blocks ahead of the device.
+    int buffered=queued(stream);
+    if(buffered>blockSize*2) return;
+    if(!tape.active) music.arrange(g,false,musicMuted);
+    const bool playing=tape.active && !tape.paused && !tape.scrubbing;
+    const double aligned=tape.seconds+(playing ? double(buffered)/(2*sampleRate)*tape.rate : 0.);
+    if(tape.active && std::abs(tapeCursor-aligned)>.095) tapeCursor=aligned;
+    // Refill enough for slower render frames while keeping button feedback within a few frames.
+    const int blocks=std::clamp(3-buffered/int(2*blockSize),1,3);
+    for(int blockIndex=0;blockIndex<blocks;++blockIndex) {
+        std::array<std::int16_t,blockSize> block{}, dialogue{};
+        for(std::size_t written=0;!tape.active && written<dialogue.size();) {
+            if(!speaking.length) {
+                if(phrases.empty()) break;
+                speaking=phrases.front();
+                phrases.pop_front();
+            }
+            const auto count=std::min(speaking.length,dialogue.size()-written);
+            voiceData.clear();
+            voiceData.seekg(static_cast<std::streamoff>(speaking.sample)*sizeof(std::int16_t));
+            if(!voiceData.read(reinterpret_cast<char*>(dialogue.data()+written),count*sizeof(std::int16_t))) {
+                std::fill(dialogue.begin()+written,dialogue.end(),0);
+                speaking={};
+                break;
+            }
+            if constexpr(std::endian::native==std::endian::big) for(std::size_t i=written;i<written+count;++i) {
+                const auto sample=static_cast<std::uint16_t>(dialogue[i]);
+                dialogue[i]=static_cast<std::int16_t>((sample>>8)|(sample<<8));
+            }
+            written+=count;
+            speaking.sample+=count;
+            speaking.length-=count;
         }
-        const auto count=std::min(speaking.length,dialogue.size()-written);
-        voiceData.clear();
-        voiceData.seekg(static_cast<std::streamoff>(speaking.sample)*sizeof(std::int16_t));
-        if(!voiceData.read(reinterpret_cast<char*>(dialogue.data()+written),count*sizeof(std::int16_t))) {
-            std::fill(dialogue.begin()+written,dialogue.end(),0);
-            speaking={};
-            break;
+        for(std::size_t i=0;i<block.size();++i) {
+            rng^=rng<<13; rng^=rng>>17; rng^=rng<<5;
+            const float white=static_cast<float>(rng&0xffff)/32768.f-1;
+            noise+=.043f*(white-noise);
+            lowNoise+=.002f*(white-lowNoise);
+            const float t=static_cast<float>(samples++%static_cast<std::uint64_t>(sampleRate*64))/sampleRate;
+            float sound=(g.windowOpen() ? .11f : .036f)*noise+.14f*lowNoise+.009f*std::sin(2*pi*64*t);
+            if(g.radioOn() && (!g.expanded() || g.shift().job==Action::Count)) {
+                constexpr std::array<float,8> notes{196,246.94f,293.66f,220,261.63f,196,164.81f,220};
+                const float beat=t*2.5f, age=beat-std::floor(beat);
+                const float pitch=notes[static_cast<unsigned>(beat)%notes.size()];
+                sound+=.035f*std::sin(2*pi*pitch*age*.4f)*smooth(age*11.f)*std::exp(-age*3.9f)+.025f*noise;
+            }
+            if(g.weather()==Weather::Rain || g.weather()==Weather::Storm) sound+=(g.windowOpen() ? .042f : .020f)*noise+.025f*lowNoise;
+            const float water=std::max(g.visual().care.water,g.visual().routine.flow);
+            if(water>0) sound+=.075f*water*(white-noise);
+            float effect=effects.sample();
+            if(tape.active) {
+                sound=muted ? 0 : effect;
+                if(playing) {
+                    const auto sample=std::int64_t(tapeCursor*sampleRate);
+                    if(sample>=0 && sample<std::int64_t(narrator.size())) {
+                        const bool normal=tape.rate==1;
+                        const float speech=normal && !muted ? narrator[sample]/32768.f : 0;
+                        if(!musicMuted) sound+=tutorialMusic(tapeCursor)*(normal ? .9f-.45f*std::min(1.f,std::abs(speech)*5.f) : .22f);
+                        sound+=.79f*speech;
+                        if(!normal && !muted) {
+                            float phase=std::fmod(t*float(5*std::abs(tape.rate)),1.f);
+                            float glide=tape.rate<0 ? 1-phase : phase;
+                            sound+=.030f*(std::sin(2*pi*(12*phase+(tape.rate<0 ? -4.f : 4.f)*phase*phase))+.55f*noise)*glide;
+                        }
+                    }
+                    tapeCursor+=double(tape.rate)/sampleRate;
+                }
+            } else {
+                sound=muted ? 0.f : sound+effect+.64f*dialogue[i]/32768.f;
+                sound+=music.sample()*(dialogue[i]!=0 ? .46f : .9f);
+            }
+            block[i]=static_cast<std::int16_t>(std::clamp(sound,-1.f,1.f)*32760);
         }
-        if constexpr(std::endian::native==std::endian::big) for(std::size_t i=written;i<written+count;++i) {
-            const auto sample=static_cast<std::uint16_t>(dialogue[i]);
-            dialogue[i]=static_cast<std::int16_t>((sample>>8)|(sample<<8));
-        }
-        written+=count;
-        speaking.sample+=count;
-        speaking.length-=count;
+        if(put(stream,block.data(),static_cast<int>(block.size()*sizeof(block[0])))) ++submitted;
     }
-    for(std::size_t i=0;i<block.size();++i) {
-        rng^=rng<<13; rng^=rng>>17; rng^=rng<<5;
-        const float white=static_cast<float>(rng&0xffff)/32768.f-1;
-        noise+=.043f*(white-noise);
-        lowNoise+=.002f*(white-lowNoise);
-        const float t=static_cast<float>(samples++%static_cast<std::uint64_t>(sampleRate*64))/sampleRate;
-        float sound=(g.windowOpen() ? .11f : .036f)*noise+.14f*lowNoise+.009f*std::sin(2*pi*64*t);
-        if(g.radioOn() && (!g.expanded() || g.shift().job==Action::Count)) {
-            constexpr std::array<float,8> notes{196,246.94f,293.66f,220,261.63f,196,164.81f,220};
-            const float beat=t*2.5f, age=beat-std::floor(beat);
-            const float pitch=notes[static_cast<unsigned>(beat)%notes.size()];
-            sound+=.035f*std::sin(2*pi*pitch*age*.4f)*smooth(age*11.f)*std::exp(-age*3.9f)+.025f*noise;
-        }
-        if(g.weather()==Weather::Rain || g.weather()==Weather::Storm) sound+=(g.windowOpen() ? .042f : .020f)*noise+.025f*lowNoise;
-        const float water=std::max(g.visual().care.water,g.visual().routine.flow);
-        if(water>0) sound+=.075f*water*(white-noise);
-        if(foley>.0001f) {
-            sound+=foley*(std::sin(foleyPhase)*ring+noise);
-            foley*=.9989f; foleyPhase+=.034f+ring*.64f;
-        }
-        sound+=.64f*dialogue[i]/32768.f;
-        block[i]=static_cast<std::int16_t>(std::clamp(sound,-1.f,1.f)*32760);
-    }
-    if(put(stream,block.data(),static_cast<int>(block.size()*sizeof(block[0])))) ++submitted;
 }
 Audio::Audio(const std::filesystem::path& assets) {
     try {
@@ -200,5 +260,6 @@ Audio::Audio(const std::filesystem::path& assets) {
 Audio::~Audio()=default;
 bool Audio::available() const { return static_cast<bool>(output_); }
 unsigned Audio::submittedBlocks() const { return output_ ? output_->submitted : 0; }
-void Audio::update(const Game& game,bool muted) { if(output_) output_->update(game,muted); }
+void Audio::cue(Sound effect) {if(output_) output_->effects.trigger(effect);}
+void Audio::update(const Game& game,bool muted,bool musicMuted,TapePlayback tape) {if(output_) output_->update(game,muted,musicMuted,tape);}
 }

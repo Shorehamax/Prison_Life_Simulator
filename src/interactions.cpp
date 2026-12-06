@@ -15,8 +15,7 @@ using A=Action;
 
 H actionSpot(A action,const Game& g) {
     switch(action) {
-        case A::Clothes: return H::Locker;
-        case A::Shoes: case A::Socks: return H::Locker;
+        case A::Shoes: return H::Locker;
         case A::Chess: case A::Craft: case A::Records: case A::Tape: case A::Coffee:
         case A::Television: case A::Plant: case A::Magazines: return H::Fitting;
         case A::Exercise: return g.installed(CellUpgrade::Training) ? H::Fitting : H::Eli;
@@ -57,7 +56,7 @@ constexpr std::array destinations{
     std::pair{PublicPlace::Common,"Common area"},
     std::pair{PublicPlace::Shop,"Prison shop"},
     std::pair{PublicPlace::Showers,"Shower block"},
-    std::pair{PublicPlace::Infirmary,"Infirmary"}
+    std::pair{PublicPlace::Infirmary,"Infirmary"}, std::pair{PublicPlace::Gym,"Gym"}
 };
 std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interaction& pin) {
     std::vector<Choice> out;
@@ -87,19 +86,14 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
     const auto kind=H(pin.kind);
     const auto place=g.publicPlace();
     const bool cell=place==PublicPlace::Cell && !g.shopping() && g.shift().job==A::Count;
-    const auto person=[&](std::string_view title,int option) {
-        add(title,Command::PersonMenu,pin.item*16+option);
-    };
     switch(kind) {
         case H::Locker:
             if(pin.item==2) {
                 add("Open wardrobe and laundry",Command::Locker,2);
                 break;
             }
-            add("Belongings",Command::Locker);
-            add("Food and drink",Command::Locker,1);
-            add("Wardrobe",Command::Locker,2);
-            add("Clinic reports",Command::Locker,3);
+            add("Open locker",Command::Locker);
+            if(g.field().payout) add("Divide the pending haul",Command::FieldOpen,3*64);
             if(g.community()) add("Offer property for sale",Command::SellProperty);
             break;
         case H::Timetable:
@@ -117,18 +111,11 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
         case H::Loot:
             if(g.mayTake(pin.item)) add("Risk taking it",Command::TheftStart,pin.item,"Prison property");
             break;
+        case H::TeamStore:
+            add("Open team locker",Command::TeamLocker);
+            break;
         case H::Person:
-            if(g.invitation().actor==pin.item) {
-                person("Accept invitation",5);
-                person("Decline invitation",6);
-            }
-            if(g.question().actor==pin.item) person("Respond to their question",0);
-            person("Talk",4);
-            person("Ask or exchange information",1);
-            person("Trade or offer an item",2);
-            person(g.inCorner() ? "Continue the private meeting" : "Invite to a quiet corner",3);
-            if(place==PublicPlace::Common && !g.isWarden(pin.item)) person("Play ball together",7);
-            if(g.isWarden(pin.item) && g.incidentOpen()) add("Report an incident",Command::FileIncident);
+            add("Start a conversation",Command::PersonMenu,pin.item);
             break;
         case H::Door:
             if(g.inCorner()) {
@@ -142,7 +129,7 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
                     home(destination==PublicPlace::Cell ? "Walk back to cell" : "Walk to "+std::string(name),
                         HomeAction::Transfer,int(destination),true);
             }
-            if(cell && !g.confined() && g.escapeBarrier().empty()) add("Consider an escape",Command::Escape);
+            if(!g.plan().enabled && cell && !g.confined() && g.escapeBarrier().empty()) add("Consider an escape",Command::Escape);
             break;
         case H::Bed: if(!g.confined()) fixtureSwitch(3); break;
         case H::Window: fixtureSwitch(0); break;
@@ -156,6 +143,14 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
         case H::Heater: fixtureSwitch(6); break;
         case H::Ceiling: fixtureSwitch(7); break;
         case H::Eli: {
+            if(g.field().enabled) {
+                if(g.surveyBarrier().empty()) {
+                    add("Explore the grounds",Command::FieldDo,fieldCode(FieldAction::Survey));
+                    if(g.field().clock.enabled) for(int k=1;k<3;++k) add(k==1 ? "Explore the shop galleries" : "Explore the vault galleries",Command::FieldDo,fieldCode(FieldAction::Survey,eliSlot,k));
+                }
+                if(g.crewCount()) add("Whistle for the crew",Command::FieldDo,fieldCode(FieldAction::Call));
+            }
+            if(g.encounters().trainingEnd) add("Stop training",Command::Encounter,encounterCode(EncounterAction::StopTraining));
             if(!g.atWork() && g.canStopActivity()) add("Stop current activity",Command::Stop,0,
                 g.actionQueue().empty() ? "" : "Keeps the rest of the queue");
             int position=0;
@@ -181,6 +176,11 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
         case H::Shop:
             add("Browse the shop",Command::ShopCounter);
             add("Browse the clothing rail",Command::Locker,4);
+            for(int i=0;i<2;++i) if(!(g.encounters().cellEquipment&(1<<i))) {
+                int cost=i ? 36 : 17;
+                add(i ? "Buy a training pad" : "Buy hand weights",g.credits()>=cost ? Command::Encounter : Command::None,
+                    encounterCode(EncounterAction::FitGym,i),std::to_string(cost)+" credits / cell training");
+            }
             break;
         case H::DiningTable:
             add("Sit at Table "+std::to_string(pin.item+1),Command::SitAtTable,pin.item);
@@ -214,11 +214,22 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
             break;
         }
         case H::Workbench:
+            if(g.plan().enabled && g.shift().job==Action::Archive) add("Risk taking an office seal",Command::PlanOrder,planCode(PlanAction::Badge,eliSlot,1));
             if(g.shift().round<3 && !g.shift().waitingForDoctor) {
                 const auto opts=workOptions(g.shift());
                 for(int i=0;i<int(opts.size());++i) add(opts[i],Command::WorkInput,i);
             }
             if(!g.shift().waitingForDoctor) add("End this shift early",Command::Stop);
+            break;
+        case H::TrainingRack: case H::Fitting:
+            if(kind==H::Fitting && pin.item!=int(A::Exercise)) break;
+            if(g.encounters().trainingEnd) add("Leave the station",Command::Encounter,encounterCode(EncounterAction::StopTraining));
+            else for(int i=0;i<3;++i) {
+                constexpr std::array sets{"Balance drills","Strength circuit","Combination practice"};
+                if(place!=PublicPlace::Gym && i>0 && !(g.encounters().cellEquipment&(1<<(i-1)))) continue;
+                auto why=g.trainingBarrier(i);
+                add(sets[i],why.empty() ? Command::Encounter : Command::None,encounterCode(EncounterAction::Train,i),why);
+            }
             break;
         case H::Clinic:
             for(auto care:{ClinicCare::Exam,ClinicCare::Support,ClinicCare::Injection,ClinicCare::Surgery})
@@ -229,7 +240,8 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
     if(cell && !(kind==H::Locker && pin.item==2)) {
         for(int n=0;n<int(A::Count);++n) {
             const auto action=A(n);
-            if(!g.catalogueShows(action) || action==A::Clothes || action==A::Talk || action==A::ChatDoor ||
+            if(!g.catalogueShows(action) || action==A::Clothes || action==A::Socks ||
+                action==A::Talk || action==A::ChatDoor ||
                 (kind==H::Fitting && pin.item!=n) || (action==A::Shower && g.dailyFormLimits()) ||
                 (action==A::ScrubFloor && (g.wetFloor() || g.wasteCount(2))) || actionSpot(action,g)!=kind) continue;
             const auto unavailable=g.unavailable(action);
@@ -314,7 +326,7 @@ void Interface::sceneMenus(Frame& frame,const Game& game,const Screen& ui,float 
         const bool near=hot && mark.key==hot->key;
         const float r=chosen || focus ? 8.f : near ? 7.1f : 6.f;
         point(mark.x,mark.y,r+2.f,tint(0x0c181c,.77f));
-        point(mark.x,mark.y,r,tint(chosen || focus ? 0xf4c98f : 0xf0f3e8,.91f));
+        point(mark.x,mark.y,r,tint(chosen || focus ? 0xc58757 : 0xf0f3e8,.91f));
         point(mark.x,mark.y,r-2.f,tint(0x2a4b49,chosen ? 1.f : .85f));
         point(mark.x,mark.y,chosen ? 3.f : 2.2f,tint(0xfff9e9));
         bind({mark.x-10,mark.y-10,20,20},Command::WorldObject,mark.key);
@@ -344,39 +356,39 @@ void Interface::sceneMenus(Frame& frame,const Game& game,const Screen& ui,float 
     polygon({{active->x+normal.x,active->y+normal.y},{end.x+normal.x,end.y+normal.y},
         {end.x-normal.x,end.y-normal.y},{active->x-normal.x,active->y-normal.y}},shade(0xf7efdc,.84f));
     round({x-2,top+5,width+4,height},12,shade(0x081018,.58f));
-    round({x,top,width,height},11,shade(0x4f6767,.99f));
-    round({x+1,top+1,width-2,height-2},10,shade(0x14242a));
+    round({x,top,width,height},11,shade(0x423d40,.99f));
+    round({x+1,top+1,width-2,height-2},10,shade(0xf9e9c8));
     bind({x,top,width,height},Command::None);
     const auto title=wrap(active->pin->label,16,width-32,1);
-    if(!title.empty()) label(x+15,top+29,title.front(),16,shade(0xffebcc),1);
-    rule(x+11,top+41,width-22,shade(0x425757));
+    if(!title.empty()) label(x+15,top+29,title.front(),16,shade(0x364747),1);
+    rule(x+11,top+41,width-22,shade(0xc3ac83));
     for(int i=0;i<menuRows_ && menuOffset_+i<menuSize_;++i) {
         const auto& choice=rows[menuOffset_+i];
         const Rect item{x+6,top+head+i*rowHeight,width-12,rowHeight-3};
         const bool available=choice.command!=Command::None;
         const bool hovered=available && bind(item,choice.command,choice.argument);
-        if(hovered) round(item,7,shade(0x304c50));
+        if(hovered) round(item,7,shade(0xe5c99a));
         const auto words=wrap(choice.text,13,width-45,1);
         const bool sub=!choice.detail.empty();
         if(!words.empty()) label(item.x+9,item.y+(sub || words.size()>1 ? 16 : 26),words.front(),13,
-            shade(available ? 0xf4f5e9 : 0xb0bfbc),1);
+            shade(available ? 0x30393c : 0x635f55),1);
         if(sub || words.size()>1) {
             const auto detail=sub ? wrap(choice.detail,11,width-44) : std::vector<std::string>{words[1]};
-            if(!detail.empty()) label(item.x+9,item.y+32,detail.front(),11,shade(0xaebfbd));
+            if(!detail.empty()) label(item.x+9,item.y+32,detail.front(),11,shade(0x59594d));
         }
-        if(available) label(x+width-21,item.y+26,choice.command==Command::RemoveQueuedActivity ? "x" : ">",12,shade(0xedc090),1);
-        if(i+1<menuRows_ && menuOffset_+i+1<menuSize_) rule(x+14,item.y+item.h,width-28,shade(0x2c4042));
+        if(available) label(x+width-21,item.y+26,choice.command==Command::RemoveQueuedActivity ? "x" : ">",12,shade(0x924e37),1);
+        if(i+1<menuRows_ && menuOffset_+i+1<menuSize_) rule(x+14,item.y+item.h,width-28,shade(0xd7c4a1));
     }
     if(scroll) {
         const float bottom=top+height-29;
         if(menuOffset_>0 && bind({x+11,bottom,62,23},Command::MenuScroll,-menuRows_))
-            round({x+11,bottom,62,23},5,shade(0x304c50));
+            round({x+11,bottom,62,23},5,shade(0xe5c99a));
         if(menuOffset_+menuRows_<menuSize_ && bind({x+width-72,bottom,61,23},Command::MenuScroll,menuRows_))
-            round({x+width-72,bottom,61,23},5,shade(0x304c50));
-        if(menuOffset_>0) label(x+20,bottom+16,"Earlier",11,shade(0xf4c98f),1);
-        if(menuOffset_+menuRows_<menuSize_) label(x+width-62,bottom+16,"More",11,shade(0xf4c98f),1);
+            round({x+width-72,bottom,61,23},5,shade(0xe5c99a));
+        if(menuOffset_>0) label(x+20,bottom+16,"Earlier",11,shade(0xc58757),1);
+        if(menuOffset_+menuRows_<menuSize_) label(x+width-62,bottom+16,"More",11,shade(0xc58757),1);
         const auto count=std::to_string(menuOffset_+1)+"-"+std::to_string(std::min(menuSize_,menuOffset_+menuRows_))+" of "+std::to_string(menuSize_);
-        label(x+(width-measure(count,11,1))*.5f,bottom+16,count,11,shade(0xaebfbd),1);
+        label(x+(width-measure(count,11,1))*.5f,bottom+16,count,11,shade(0x59594d),1);
     }
 }
 }

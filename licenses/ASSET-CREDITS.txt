@@ -6,12 +6,17 @@ The head and uniform use the CC0 MakeHuman hm08 mesh. Material and outdoor
 images use four CC0 Poly Haven assets. See MakeHuman.txt, Poly-Haven.txt and
 CC0-1.0.txt for source details and terms.
 
+The README window emblem is adapted from the game interface. The README poster
+was generated for Window Diary with OpenAI image generation using the tutorial
+as a style reference.
+
 The title and dialogue use DejaVu Serif 2.37. The interface uses Lato 2.015.
 The bundled grayscale glyph atlas was baked from those faces.
 
-The English dialogue recordings are synthetic placeholders rendered with
+The English dialogue and tutorial narration are synthetic speech rendered with
 eSpeak NG 1.52.0. The synthesizer and its voice data are build-time tools for
-rebaking the recordings. The game ships the resulting PCM clips.
+rebaking the recordings. The game ships the resulting PCM dialogue bank and tutorial WAV. The orientation music, gameplay
+foley and tape transport sounds are synthesized in the game.
 
 The GLFW, SDL3 and Vulkan loader notices cover the shared libraries in the
 tested Linux package. The font and eSpeak NG notices identify the fonts and

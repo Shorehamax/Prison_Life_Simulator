@@ -1592,7 +1592,7 @@ void diningHall(Mesh& m) {
     for(int i=0;i<11;++i) {
         const float x=-4.27f+.85f*i;
         m.bevelBox({x,1.245f,-3.51f},{.71f,.056f,.47f},.023f,steel);
-        m.bevelBox({x,1.276f,-3.55f},{.49f,.059f,.28f},.022f,std::array{wood,maroon,quilt,ceramic}[i%4]);
+
         m.box({x,.970f,-3.075f},{.32f,.087f,.016f},paper);
         m.rod({x,.377f,-3.08f},{x,.892f,-3.08f},.014f,.014f,iron);
     }
@@ -1756,6 +1756,30 @@ void quietCorner(Mesh& m) {
 }
 void foodModel(Mesh& m,int id,Vec p,float fraction) {
     const auto& f=foods[id];
+    if(id>=20) {
+        m.profile(p,{{.073f,0},{.097f,.012f},{.093f,.019f},{0,.014f}},ceramic,0,16);
+        const float level=std::max(.16f,fraction);
+        Vec at=p+Vec{0,.023f,0};
+        if(id==23 || id==26 || id==30) {
+            auto skin=id==30 ? quilt : maroon;
+            m.ellipsoid(at+Vec{0,.039f,0},{.046f,.044f*level,.046f},skin);
+            if(id==30) m.ellipsoid(at+Vec{0,.072f,0},{.027f,.03f*level,.028f},skin);
+            m.rod(at+Vec{0,.07f,0},at+Vec{.008f,.10f,0},.004f,.003f,wood);
+        } else if(id==22 || id==27) {
+            m.ellipsoid(at+Vec{0,.018f,0},{.065f,.015f+(id==27 ? .03f : 0.f),.052f*level},wood);
+            for(int n=0;n<4;++n) m.ellipsoid(at+Vec{-.031f+n*.018f,.034f,.014f*std::sin(float(n))}, {.006f,.004f,.006f},endGrain);
+        } else if(id==28) {
+            m.box(at,{.115f,.014f,.063f},wood);m.box(at+Vec{.01f,.016f,0},{.082f,.015f,.05f},brass);
+        } else if(id==20 || id==24 || id==31) {
+            m.profile(at,{{.036f,0},{.046f,.056f},{.041f,.059f},{0,.046f}},id==31 ? blue : ceramic);
+            m.ellipsoid(at+Vec{0,.053f*level,0},{.038f,.007f,.039f},id==24 ? brass : linen);
+        } else for(int n=0;n<3;++n) {
+            float a=n*2.1f;
+            m.ellipsoid(at+Vec{.035f*std::cos(a),.013f,.03f*std::sin(a)},{.035f,.021f*level,.023f},
+                id==21 ? maroon : Matl{{.79f,.34f,.07f}},a,.14f,6,11);
+        }
+        return;
+    }
     if(f.kind==FoodKind::Soup) {
         m.profile(p,{{.071f,0},{.08f,.013f},{.12f,.061f},{.112f,.076f},{.099f,.062f},{0,.026f}},ceramic,0,20);
         m.profile(p+Vec{0,.030f+.028f*fraction,0},{{0,0},{.102f,0}},
@@ -1776,6 +1800,31 @@ void foodModel(Mesh& m,int id,Vec p,float fraction) {
         }
     }
 }
+void workSample(Mesh& m,Action job,Vec p,int unit,int dish) {
+    switch(job) {
+        case Action::Bind: case Action::Print: case Action::Archive:
+            m.book(p,{.22f,.025f,.158f},job==Action::Archive ? maroon : job==Action::Bind ? blue : paper,.04f*unit);break;
+        case Action::Sort: case Action::Tailor: case Action::Upholstery:
+            m.bevelBox(p+Vec{0,.022f,0},{.23f,.048f,.17f},.015f,job==Action::Sort ? linen : job==Action::Tailor ? blue : quilt);
+            m.box(p+Vec{0,.047f,0},{.022f,.003f,.165f},linen);break;
+        case Action::Kitchen: case Action::Canteen: foodModel(m,dish,p,.68f);break;
+        case Action::Grow: case Action::Lab:
+            m.profile(p,{{.036f,0},{.048f,.085f},{.044f,.09f},{0,.09f}},job==Action::Lab ? ceramic : maroon);
+            for(int i=0;i<3;++i) m.ellipsoid(p+Vec{.014f*i,.10f+.02f*i,0},{.028f,.015f,.017f},quilt,i*.8f);
+            break;
+        case Action::Dispatch: case Action::Stockroom:
+            m.bevelBox(p,{.19f,.076f,.13f},.008f,endGrain);
+            m.box(p+Vec{0,.04f,0},{.049f,.004f,.113f},paper);break;
+        case Action::Electronics: case Action::Quality: case Action::Repair:
+            m.bevelBox(p,{.155f,.020f,.11f},.005f,job==Action::Repair ? steel : quilt);
+            for(int n=0;n<3;++n) m.box(p+Vec{-.045f+.043f*n,.023f,0},{.023f,.025f,.04f},iron);
+            break;
+        case Action::YardWork: case Action::WasteCollection:
+            m.ellipsoid(p+Vec{0,.053f,0},{.091f,.076f,.079f},job==Action::WasteCollection ? iron : quilt);
+            m.rod(p+Vec{0,.11f,0},p+Vec{.014f,.15f,0},.012f,.009f,endGrain,7);break;
+        default: break;
+    }
+}
 void exposedModel(Mesh& m,Loot loot,Vec p) {
     if(!loot) return;
     if(loot.type==LootType::Food) {foodModel(m,loot.item,p,1);return;}
@@ -1794,30 +1843,48 @@ void exposedModel(Mesh& m,Loot loot,Vec p) {
     m.book(p,{.204f,.036f,.138f},material,.13f);
     m.box(p+Vec{0,.023f,-.010f},{.087f,.006f,.031f},paper,.13f);
 }
-void backgroundPrisoner(Mesh& m,Vec foot,float angle,int id,float time,float sitting,float engaged,bool officer=false) {
-    const Matl coat=officer ? Matl{{.095f,.14f,.21f},.82f} : std::array{blue,quilt,Matl{{.32f,.151f,.069f}},Matl{{.19f,.235f,.232f}}}[id%4];
+void residentModel(Mesh& m,const std::vector<PortraitVertex>& portrait,Vec foot,float angle,int id,float time,float sitting,float engaged,bool officer=false,float walkCycle=0.f,const GiftStock* gifts=nullptr) {
+    Matl coat=officer ? Matl{{.095f,.14f,.21f},.82f} : std::array{blue,quilt,Matl{{.32f,.151f,.069f}},Matl{{.19f,.235f,.232f}}}[id%4];
     const Matl skin=std::array{Matl{{.45f,.25f,.16f}},Matl{{.26f,.152f,.099f}},Matl{{.57f,.342f,.22f}},
         Matl{{.39f,.20f,.129f}},Matl{{.49f,.30f,.20f}}}[id%5];
-    const Matl trousers{{.079f,.097f,.098f},.94f};
+    Matl trousers{{.079f,.097f,.098f},.94f},shoes=iron;
+    if(gifts && !officer) for(int i=0;i<garmentCount;++i) if(gifts->clothes[i].state==GarmentState::InLocker) {
+        auto& cloth=garments[i];auto& c=cloth.colour;
+        auto& material=cloth.kind==GarmentKind::Top ? coat : cloth.kind==GarmentKind::Trousers ? trousers : shoes;
+        material=Matl{{c[0],c[1],c[2]},.9f};
+    }
     const float motion=std::sin(time*1.7f+id*2.1f);
-    const float stride=sitting<.5f ? std::sin(time*3.5f+id*1.74f)*(engaged>.28f ? .13f : .025f) : 0.f;
+    const float stride=sitting<.5f ? walkCycle*.16f : 0.f;
     const float stature=.92f+.045f*(id%5);
     const auto p=[&](Vec at){at.y*=stature; return foot+yaw(at,angle);};
-    const float hip=mix(.87f,.48f,sitting), waist=.034f*motion, bend=.079f*sitting;
-    m.ellipsoid(p({0,hip+.22f,bend}),{.183f,.287f,.113f},coat,angle,-.11f*sitting,6,12);
+    const float hip=mix(.87f,.48f,sitting)+.013f*std::abs(walkCycle)+.004f*motion, waist=.034f*motion, bend=.079f*sitting;
+    m.ellipsoid(p({0,hip+.36f,bend}),{.18f+.009f*(id%3),.118f,.106f},coat,angle,-.10f*sitting,8,16);
+    m.ellipsoid(p({0,hip+.025f,bend*.35f}),{.141f,.057f,.109f},trousers,angle,0,7,16);
+    m.ellipsoid(p({waist*.31f,hip+.518f,bend}),{.048f,.072f,.050f},skin,angle,0,6,12);
+    m.ellipsoid(p({0,hip+.22f,bend}),{.183f,.287f,.113f},coat,angle,-.11f*sitting,9,18);
     m.rod(p({0,hip,.02f}),p({0,hip+.57f,bend}),.13f,.049f,coat,10);
-    m.ellipsoid(p({waist*.48f,hip+.62f,bend}),{.088f,.112f,.087f},skin,angle,.03f*motion,6,12);
-    m.ellipsoid(p({waist*.48f,hip+.67f,bend-.017f}),{.087f,.071f,.087f},
-        Matl{std::array{Vec{.042f,.039f,.035f},Vec{.075f,.045f,.026f},Vec{.175f,.145f,.12f}}[id%3]},angle,0,5,12);
-    for(float side:{-1.f,1.f}) {
-        m.ellipsoid(p({side*.084f,hip+.62f,bend+.008f}),{.017f,.026f,.016f},skin,angle,0,4,7);
-        m.ellipsoid(p({side*.036f,hip+.635f,bend+.079f}),{.015f,.0065f,.008f},linen,angle,0,4,8);
-        m.ellipsoid(p({side*.035f,hip+.635f,bend+.085f}),{.006f,.006f,.0035f},iron,angle,0,4,7);
-        m.rod(p({side*.024f,hip+.653f,bend+.082f}),p({side*.050f,hip+.649f,bend+.075f}),.004f,.003f,iron,5);
+    const Vec head=p({waist*.48f,hip+.619f,bend});
+    const float look=angle+.061f*motion, nod=.038f*std::sin(time*1.08f+id);
+    const auto orient=[&](Vec v){return yaw(pitch(v,nod),look);};
+    for(const auto& vertex:portrait) {
+        Vec local=vertex.position;
+        local.x*=.83f+.031f*(id%5);local.y*=.85f+.023f*(id%3);local.z*=.82f;
+        const float tone=.62f+.077f*(id%6);
+        m.vertex(head+orient(local),orient(vertex.normal),Matl{vertex.color*tone,.74f});
     }
-    m.ellipsoid(p({0,hip+.617f,bend+.090f}),{.016f,.027f,.019f},skin,angle,0,5,9);
-    m.ellipsoid(p({0,hip+.584f,bend+.083f}),{.026f,.005f,.007f},Matl{{.20f,.114f,.091f}},angle,0,4,9);
+    const bool blink=std::fmod(time+id*.27f,4.9f)<.13f;
+    for(float side:{-1.f,1.f}) {
+        const Vec eye=head+orient({side*.029f,.017f,.091f});
+        m.ellipsoid(eye,{.010f,blink ? .002f : .0085f,.008f},blink ? skin : linen,look,nod,5,9);
+        if(!blink) m.ellipsoid(eye+orient({.001f*motion,0,.006f}),{.0048f,.005f,.0032f},iron,look,nod,5,9);
+    }
+    if(id%5==1 && !officer) {
+        for(float side:{-1.f,1.f}) m.ellipsoid(p({side*.037f,hip+.635f,bend+.088f}),{.023f,.014f,.004f},Matl{{.16f,.20f,.20f},.39f},angle,0,5,12);
+        m.rod(p({-.018f,hip+.639f,bend+.088f}),p({.018f,hip+.639f,bend+.088f}),.003f,.003f,steel,5);
+    }
+    if(id%4==2) m.ellipsoid(p({0,hip+.571f,bend+.041f}),{.061f,.032f,.051f},Matl{{.16f,.106f,.086f}},angle,-.17f,6,12);
     if(officer) {
+        m.box(p({.118f,hip+.056f,bend+.044f}),{.055f,.089f,.037f},iron,angle);
         m.ellipsoid(p({0,hip+.73f,bend}),{.093f,.028f,.086f},iron,angle,0,6,13);
         m.box(p({0,hip+.708f,bend+.085f}),{.174f,.015f,.087f},iron,angle);
         m.box(p({-.096f,hip+.31f,bend+.112f}),{.041f,.050f,.009f},brass,angle);
@@ -1827,11 +1894,11 @@ void backgroundPrisoner(Mesh& m,Vec foot,float angle,int id,float time,float sit
         const Vec knee=p({side*.12f,mix(.48f,.47f,sitting),.31f*sitting+side*stride*.58f});
         m.rod(p({side*.082f,hip,.007f}),knee,.074f,.053f,trousers,8);
         m.rod(knee,shoe,.052f,.032f,trousers,8);
-        m.ellipsoid(shoe+Vec{0,-.024f,0},{.063f,.031f,.105f},iron,angle,0,5,9);
+        m.ellipsoid(shoe+Vec{0,-.024f,0},{.063f,.031f,.105f},shoes,angle,0,5,9);
         const Vec shoulder=p({side*.167f,hip+.393f,bend});
-        const Vec elbow=p({side*.204f,hip+.18f,.11f*sitting});
+        const Vec elbow=p({side*.204f,hip+.18f,.11f*sitting-side*stride*.51f});
         const Vec wrist=p({side*.172f,hip+.07f+.18f*sitting+.13f*std::abs(motion)*engaged,
-            .088f+.222f*sitting+.10f*engaged});
+            .088f+.222f*sitting+.10f*engaged-side*stride*.97f});
         m.rod(shoulder,elbow,.055f,.044f,coat,8);
         m.rod(elbow,wrist,.044f,.032f,coat,8);
         m.ellipsoid(wrist,{.036f,.035f,.042f},skin,angle,0,5,8);
@@ -1867,6 +1934,24 @@ Scene::Scene(const std::filesystem::path& assets) {
     portrait_.resize(static_cast<std::size_t>(bytes)/sizeof(PortraitVertex));
     file.seekg(0);
     if(!file.read(reinterpret_cast<char*>(portrait_.data()),bytes)) throw std::runtime_error("Incomplete portrait mesh.");
+    // Cluster nearby head vertices once so a crowded hall can use the portrait's facial anatomy.
+    struct Cluster {Vec point{},normal{},color{};int count{};};
+    std::unordered_map<int,Cluster> clusters;
+    const auto key=[](Vec point) {
+        const auto lane=[](float v){return int(std::floor((v+.4f)/.013f));};
+        return lane(point.x)+128*(lane(point.y)+128*lane(point.z));
+    };
+    for(const auto& v:portrait_) {
+        auto& c=clusters[key(v.position)];c.point+=v.position;c.normal+=v.normal;c.color+=v.color;++c.count;
+    }
+    for(size_t i=0;i<portrait_.size();i+=3) {
+        std::array<int,3> triangle{key(portrait_[i].position),key(portrait_[i+1].position),key(portrait_[i+2].position)};
+        if(triangle[0]==triangle[1] || triangle[1]==triangle[2] || triangle[0]==triangle[2]) continue;
+        for(int k:triangle) {
+            const auto& c=clusters.at(k);
+            crowdPortrait_.push_back({c.point/c.count,unit(c.normal),c.color/c.count});
+        }
+    }
     static_assert(sizeof(UniformVertex)==44);
     std::ifstream model(assets/"uniform.mesh",std::ios::binary);
     std::uint32_t vertices{},indices{};
@@ -1892,6 +1977,23 @@ Scene::Scene(const std::filesystem::path& assets) {
     Mesh shop{canteen_}; canteenScene(shop);
     Mesh dining{dining_}; diningHall(dining);
     Mesh common{common_}; commonCourt(common);
+    Mesh gym{gym_};
+    floorRun(gym,16,12,-3.9f,Matl{{.31f,.32f,.29f},.87f});
+    gym.box({0,1.65f,-3.85f},{10.5f,3.3f,.16f},plaster);
+    gym.box({-5.16f,1.65f,-.40f},{.15f,3.3f,7.1f},wallGreen);
+    for(int row=0;row<3;++row) {
+        float x=-3.65f+row*2.24f;
+        gym.bevelBox({x,.023f,-.26f},{1.67f,.046f,2.58f},.018f,quilt);
+        gym.bevelBox({x,1.75f,-3.73f},{1.86f,1.14f,.06f},.019f,hallSteel);
+        gym.box({x,1.75f,-3.68f},{1.76f,1.03f,.02f},Matl{{.44f,.54f,.57f},.26f,.54f});
+        gym.bevelBox({x,.65f,-2.32f},{1.61f,.09f,.41f},.024f,wood);
+        for(float dx:{-.67f,.67f}) gym.rod({x+dx,.01f,-2.31f},{x+dx,.66f,-2.31f},.031f,.031f,steel);
+        for(int j=0;j<3;++j) {
+            float cx=x-.52f+j*.51f;
+            gym.rod({cx-.17f,.79f,-2.31f},{cx+.17f,.79f,-2.31f},.025f,.025f,steel);
+            for(float dx:{-.13f,.13f}) gym.rod({cx+dx-.04f,.79f,-2.31f},{cx+dx+.04f,.79f,-2.31f},.085f,.085f,iron,12);
+        }
+    }
     Mesh corner{corner_}; quietCorner(corner);
     Mesh showers{showers_}; wingShowers(showers);
     Mesh clinic{infirmary_}; infirmaryScene(clinic);
@@ -1941,6 +2043,9 @@ void Scene::updateFittings(const Game& game,float seconds,bool reduced) const {
 }
 
 void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alpha,float story,float endingTime) const {
+    const auto backgroundPrisoner=[&](Mesh& mesh,Vec at,float facing,int id,float time,float seat,float gesture,bool officer=false,float gait=0.f) {
+        residentModel(mesh,crowdPortrait_,at,facing,id,time,seat,gesture,officer,gait,game.personalGifts(id));
+    };
     updateFittings(game,story,camera.reducedMotion);
     const auto& setting=roomMotion_.level;
     const auto& shift=game.shift();
@@ -1948,7 +2053,8 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
     const bool stockFloor=game.operations() && shift.job==Action::Stockroom && game.atWork() && game.facilityOpen(PublicPlace::Shop);
     const bool dining=game.publicPlace()==PublicPlace::Dining;
     const bool common=game.publicPlace()==PublicPlace::Common;
-    const bool shared=dining || common;
+    const bool gym=game.publicPlace()==PublicPlace::Gym;
+    const bool shared=dining || common || gym;
     const bool corner=game.inCorner();
     const bool showers=game.publicPlace()==PublicPlace::Showers;
     const bool clinic=game.publicPlace()==PublicPlace::Infirmary;
@@ -1961,9 +2067,9 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
     const bool leaving=footExit<1.f;
     frame.interactions.clear();
     const bool marketTransit=game.marketStage()==MarketStage::Entering || game.marketStage()==MarketStage::Leaving;
-    const bool booth=game.confined();
+    const bool booth=game.confined() && !caughtPlayer && !leaving && !finalWalk;
     const bool yard=game.escapeRoute()>=0 && game.phase()!=Phase::Executed;
-    const bool inShift=!booth && shift.job!=Action::Count && game.phase()!=Phase::Executed;
+    const bool inShift=!game.confined() && shift.job!=Action::Count && game.phase()!=Phase::Executed;
     const bool outbound=marketTransit ? game.marketStage()==MarketStage::Entering : shift.stage==ShiftStage::Departing;
     const bool travel=inShift && (outbound || shift.stage==ShiftStage::Returning);
     const float journey=marketTransit ? game.marketTravel(alpha) : travel ? game.shiftTravel(alpha) : 0;
@@ -1975,7 +2081,7 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
     else if(booth) frame.world=holding_;
     else if(cell) frame.world=game.renovations() ? renovatedFurnishings_ :
         game.progressive() ? routineFurnishings_ : game.choreography() ? careFurnishings_ : furnishings_;
-    else frame.world=game.operations() && shift.job==Action::WasteCollection && onShift && shift.round==0 ? corridor_ : clinic ? infirmary_ : showers || maintenance ? showers_ : corner ? corner_ : dining ? dining_ : common ? common_ : store || stockFloor ? canteen_ : yard ? yard_ : passage ? corridor_ : rooms_[jobIndex(shift.job)];
+    else frame.world=game.operations() && shift.job==Action::WasteCollection && onShift && shift.round==0 ? corridor_ : clinic ? infirmary_ : showers || maintenance ? showers_ : corner ? corner_ : dining ? dining_ : common ? common_ : gym ? gym_ : store || stockFloor ? canteen_ : yard ? yard_ : passage ? corridor_ : rooms_[jobIndex(shift.job)];
     frame.nonShadowVertices=cell && !booth ? skyVertices_ : 0;
     frame.transition=finalWalk ? smooth((endingTime-3.67f)/.90f) : leaving || caughtPlayer ? .67f*(1-smooth(std::min(leaving ? footExit : caughtProgress,1-(leaving ? footExit : caughtProgress))*8.f)) : marketTransit ? .80f*(1-smooth(std::min(journey,1-journey)/.16f)) :
         travel ? .92f*(1-smooth(std::min(std::abs(progress-.34f),std::abs(progress-.70f))/.082f)) :
@@ -2167,6 +2273,37 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
         const Vec clip{1.82f,.997f,.25f};
         for(int i=0;i<4;++i) m.box(clip+Vec{0,0,-.07f+.04f*i},{.17f,.004f,.004f},blue,.17f);
     }
+    // Follow each visible resident across changes in queue order, table assignment and patrol.
+    const auto drawResident=[&](int id,Vec target,float facing,float sit,float engage,bool officer=false) {
+        const auto& bid=game.socialLife();
+        const bool arriving=id==bid.caller && bid.place==game.publicPlace();
+        const bool returning=id==bid.returnActor && bid.returnPlace==game.publicPlace() && game.tick()-bid.returnAt<130;
+        if((arriving || returning) && !passage && (dining || common)) {
+            const float progress=arriving ? smooth(saturate((float(game.tick()-bid.approached)+alpha)/130.f)) :
+                1-smooth(saturate((float(game.tick()-bid.returnAt)+alpha)/130.f));
+            const Vec beside=v.resident+Vec{-.83f,0,-.05f};
+            if(dining) {
+                const float aisle=target.x<-2.5f ? -2.13f : 1.33f;
+                target=alongPath(target,{{aisle,0,target.z},{aisle,0,.9f},beside},progress);
+            } else target=lerp(target,beside,progress);
+            facing=std::atan2(v.resident.x-target.x,v.resident.z-target.z);sit*=1-progress;engage=.65f;
+        }
+        auto& p=residents_[id];
+        const int scene=int(game.publicPlace())+32*(1+jobIndex(shift.job))+int(store)*1024;
+        float elapsed=story-p.last;
+        if(p.scene!=scene || elapsed<0 || p.last<0 || elapsed>2.f || reduced) {
+            p={target,facing,sit,story,0.f,scene};elapsed=0;
+        }
+        const Vec diff=target-p.feet;const float dist=length(diff);
+        const float travel=std::min(dist,elapsed*2.25f);
+        if(dist>.001f) p.feet=p.feet+diff*(travel/dist);
+        const float aim=dist>.19f ? std::atan2(diff.x,diff.z) : facing;
+        p.angle+=std::remainder(aim-p.angle,2*pi)*(1-std::exp(-elapsed*9.f));
+        p.seat=mix(p.seat,dist>.19f ? 0.f : sit,1-std::exp(-elapsed*8.f));
+        p.phase+=travel*7.8f;p.last=story;
+        backgroundPrisoner(m,p.feet,p.angle,id,reduced ? .6f : story,p.seat,engage,officer,dist>.09f ? std::sin(p.phase) : 0.f);
+        return p.feet;
+    };
     if(shared && !passage) {
         const float serviceTime=reduced ? .45f : story;
         const int nearby=game.crowdCount();
@@ -2177,6 +2314,10 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
         const float bob=.07f*std::sin(serviceTime*.9f);
         if(dining) {
             const auto& tray=game.diningTray();
+            int servingSlot=0;
+            for(int course=0;course<4;++course) for(int dish:game.canteenDishes(course,false,true)) {
+                if(servingSlot<11) foodModel(m,dish,{-4.27f+.85f*servingSlot++,1.285f,-3.51f},.86f);
+            }
             const Vec counter{1.27f,0,-1.53f+bob};
             const Vec table=tray.table>=0 ? diningTable(tray.table) : Vec{0,0,2.23f};
             const Vec seat=tray.table>=0 ? table+Vec{.56f,0,.58f} : Vec{.31f,0,1.64f};
@@ -2240,24 +2381,28 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
                         at={queue<7 ? -4.17f : -1.29f,0,-2.53f+(queue%7)*.42f};
                         ++queue;
                     } else if((movement.activity==ActorRoutine::AtTable || movement.activity==ActorRoutine::ToTable) && seats<20) {
-                        const float side=seats%2 ? 1.f : -1.f;
-                        const float tx=-3.6f+3.6f*((seats/4)%3),tz=seats<12 ? -.40f : 2.23f;
-                        const Vec seat{tx+(seats%4<2 ? -.39f : .37f),0,tz+side*.58f};
+                        const int slot=actor%24;
+                        const float side=slot%2 ? 1.f : -1.f;
+                        const float tx=-3.6f+3.6f*((slot/4)%3),tz=slot<12 ? -.40f : 2.23f;
+                        const Vec seat{tx+(slot%4<2 ? -.39f : .37f),0,tz+side*.58f};
                         angle=side>0 ? pi : 0.f;
                         at=seat;
                         if(tray.table>=0 && length(at-v.resident)<.45f) {++seats;continue;}
                         if(movement.activity==ActorRoutine::ToTable) {
-                            const Vec from{tx+.58f,0,-2.27f};
-                            at=lerp(from,seat,smooth(movement.progress));
+                            const Vec from{actor%2 ? -1.29f : -4.17f,0,-2.53f};
+                            const float aisle=tx+1.36f;
+                            at=alongPath(from,{{aisle,0,-2.53f},{aisle,0,seat.z},seat},smooth(movement.progress));
                             angle=std::atan2(seat.x-at.x,seat.z-at.z);
                             engage=.88f;
                         } else {
                             sit=1.f;engage=.83f;
-                            foodModel(m,2+actor%10,{seat.x,.787f,tz+.22f*side},.48f);
+                            const auto& courses=game.residentTray(actor);
+                            for(int k=0;k<3;++k) if(courses[k]>=0)
+                                foodModel(m,courses[k],{seat.x+(k-1)*.19f,.787f,tz+.22f*side},.46f*(1-.65f*movement.progress));
                         }
                         ++seats;
                     } else continue;
-                    backgroundPrisoner(m,at,angle,actor,serviceTime,sit,engage);
+                    at=drawResident(actor,at,angle,sit,engage);
                     if(std::find(people.begin(),people.end(),actor)!=people.end())
                         frame.interactions.push_back({at+Vec{0,sit>.5f ? 1.12f : 1.52f,.04f},4,actor,game.personName(actor)});
                 }
@@ -2287,14 +2432,19 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
             if(sport) {v.pose=Pose::Walking;v.gait=.62f;v.step=interaction*55.f;}
             auto players=game.operations() ? game.scenePeople() : std::vector<int>{};
             const int visitors=game.operations() ? int(players.size()) : nearby;
+            std::array<int,3> stationCrowd{};
             for(int i=0;i<visitors;++i) {
                 const int actor=game.operations() ? players[i] : i+3;
                 if(game.operations() && game.isWarden(actor)) continue;
-                const float x=-5.74f+1.81f*(i%7);
-                const float z=i<7 ? -3.28f+.15f*std::sin(serviceTime*.95f+i) : -.75f+.34f*std::cos(i*2.31f);
-                const float stride=.28f*std::sin(serviceTime*.62f+i*1.65f);
-                backgroundPrisoner(m,{x+stride,0,z},.44f*std::sin(i*4.31f),actor, serviceTime,0,.36f);
-                if(game.operations()) frame.interactions.push_back({{x+stride,1.51f,z},4,actor,game.personName(actor)});
+                const float x=-5.74f+1.81f*(actor%7);
+                const float z=-3.28f+1.38f*(actor/7)+.12f*std::sin(serviceTime*.65f+actor);
+                const float stride=.28f*std::sin(serviceTime*.62f+actor*1.65f);
+                const int station=gym ? game.gymStation(actor) : 0;
+                const bool inUse=gym && game.encounters().trainingEnd && game.tick()>=game.encounters().trainingStart && game.encounters().trainingStation==station;
+                const int position=gym ? stationCrowd[station]++ + int(inUse) : 0;
+                const Vec spot=gym ? Vec{-3.65f+2.24f*station+.38f*position,.0f,-.41f+.58f*position} : Vec{x+stride,0,z};
+                const Vec foot=drawResident(actor,spot,.44f*std::sin(actor*4.31f),0,.36f);
+                if(game.operations()) frame.interactions.push_back({foot+Vec{0,1.51f,0},4,actor,game.personName(actor)});
             }
             if(sport) {
                 const float pass=std::fmod(interaction*4.f,1.f);
@@ -2318,6 +2468,35 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
                 v.routine.motion=Motion::Shift;v.routine.blend=1.f;v.routine.jaw=.22f*std::abs(std::sin(serviceTime*5));
                 v.routine.rightContact=.53f;v.routine.right=v.resident+Vec{-.10f,1.15f+.09f*std::sin(serviceTime*4),-.24f};
             }
+        }
+    }
+    const auto& training=game.encounters();
+    if(!passage && (gym || (cell && training.trainingEnd))) {
+        const bool active=training.trainingEnd && game.tick()>=training.trainingStart;
+        const Vec mat=gym ? Vec{-3.65f+2.24f*std::max(0,training.trainingStation),0,-.38f} : location(Site::Exercise).feet;
+        const Vec queue=gym ? Vec{1.62f,0,.61f} : mat+Vec{.25f,0,.12f};
+        const float walk=active ? smooth((game.tick()-training.trainingStart+alpha)/40.f) : 0.f;
+        v.resident=lerp(queue,mat,walk);v.facing=-.27f;
+        if(walk>0 && walk<.99f) {v.pose=Pose::Walking;v.gait=.82f;v.step=walk*18.f;}
+        if(active && walk>.85f) {
+            const float cycle=reduced ? .5f : .5f+.5f*std::sin(story*(2.2f+training.trainingStation*.61f));
+            v.routine.motion=Motion::Exercise;v.routine.blend=walk;
+            v.routine.hipDrop=training.trainingStation==1 ? .23f*cycle : .055f*cycle;
+            for(int side:{-1,1}) {
+                float lift=training.trainingStation==2 && side<0 ? 1-cycle : cycle;
+                Vec hand=mat+Vec{side*.23f,.90f+lift*.48f,.19f+.12f*lift};
+                (side<0 ? v.routine.left : v.routine.right)=hand;
+                if(training.trainingStation==1) {
+                    m.rod(hand-Vec{.093f,0,0},hand+Vec{.093f,0,0},.018f,.018f,steel);
+                    for(float end:{-.086f,.086f}) m.ellipsoid(hand+Vec{end,0,0},{.037f,.066f,.066f},iron);
+                }
+            }
+            v.routine.leftContact=v.routine.rightContact=.92f;
+        }
+        if(gym && game.publicArrival(alpha)<1.f) {
+            float enter=smooth(game.publicArrival(alpha));
+            v.resident=lerp(Vec{3.23f,0,-3.12f},v.resident,enter);
+            v.pose=Pose::Walking;v.gait=.79f;v.step=enter*32.f;
         }
     }
     if(corner) {
@@ -2346,15 +2525,18 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
                 const float patrol=reduced ? 0.f : std::sin(time*.43f+actor)*.60f;
                 const Vec at=shared ? Vec{4.77f-officers*1.69f+patrol,0,dining ? -2.5f : -3.19f} :
                     store ? Vec{1.91f,0,-1.02f} : Vec{2.38f-officers*.94f,0,-.92f+patrol};
-                backgroundPrisoner(m,at,shared ? -.61f : -.55f,actor,time,0,.65f,true);
-                frame.interactions.push_back({at+Vec{0,1.53f,0},4,actor,game.personName(actor)});
+                const Vec feet=drawResident(actor,at,shared ? -.61f : -.55f,0,.65f,true);
+                frame.interactions.push_back({feet+Vec{0,1.53f,0},4,actor,game.personName(actor)});
                 ++officers;
             } else if(!shared) {
                 const Vec at=store ? Vec{-2.15f+workers*.46f,0,1.04f} :
                     Vec{1.91f*(workers%2 ? -1.f : 1.f),0,-.55f+(workers/2)*1.73f};
-                backgroundPrisoner(m,at,store ? pi : -.35f+workers*.52f,actor,time,0,.66f);
-                frame.interactions.push_back({at+Vec{0,1.52f,0},4,actor,game.personName(actor)});
-                if(!store) m.book(at+Vec{.21f,.89f,.36f},{.175f,.04f,.13f},wood,.17f);
+                const Vec feet=drawResident(actor,at,store ? pi : -.35f+workers*.52f,0,.66f);
+                frame.interactions.push_back({feet+Vec{0,1.52f,0},4,actor,game.personName(actor)});
+                if(!store && game.atWork()) {
+                    const int main=game.visibleMenu()[0];
+                    workSample(m,shift.job,feet+Vec{.20f,.95f+.025f*std::sin(time*1.7f+actor),.16f},actor,main>=0 ? main : int(game.calendarDay()%13));
+                }
                 ++workers;
             }
         }
@@ -2483,7 +2665,8 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
                 fitting(CellUpgrade::Chess,{1.17f,.36f,.27f},Action::Chess,"Chess set");
                 fitting(CellUpgrade::Coffee,{1.61f,1.19f,-2.11f},Action::Coffee,"Coffee pot");
                 fitting(CellUpgrade::Craft,{1.63f,1.01f,-1.59f},Action::Craft,"Model workbench");
-                fitting(CellUpgrade::Training,{.11f,.25f,-2.12f},Action::Exercise,"Exercise mat");
+                if(game.encounters().cellEquipment) mark({.11f,.29f,-2.12f},Hotspot::TrainingRack,"Cell training equipment");
+                else fitting(CellUpgrade::Training,{.11f,.25f,-2.12f},Action::Exercise,"Exercise mat");
                 mark({-1.88f,2.13f,-2.39f},Hotspot::Window,"Window");
                 mark({-2.44f,1.92f,1.07f},Hotspot::Curtain,"Privacy curtain");
                 mark({-.13f,1.52f,-2.25f},Hotspot::Radio,"Radio");
@@ -2510,13 +2693,22 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
                     mark(diningTable(i)+Vec{.44f,.90f,.20f},Hotspot::DiningTable,title.c_str(),i);
                 }
             }
+            if(common && game.plan().enabled) {
+                Vec locker{-2.30f,.69f,-3.66f};
+                m.bevelBox(locker,{.82f,1.36f,.47f},.025f,wallGreen);
+                m.bevelBox(locker+Vec{0,0,.247f},{.72f,1.22f,.024f},.013f,hallSteel);
+                for(int j=0;j<4;++j) m.box(locker+Vec{0,.45f-.038f*j,.265f},{.39f,.011f,.011f},iron);
+                m.box(locker+Vec{.22f,-.06f,.283f},{.05f,.12f,.035f},brass);
+                mark(locker+Vec{0,.09f,.32f},Hotspot::TeamStore,"Team locker");
+            }
+            if(gym) mark({-.90f,.91f,-2.31f},Hotspot::TrainingRack,"Gym equipment");
             if(store) mark({.75f,1.22f,.48f},Hotspot::Shop,"Shop counter");
             if(showers) mark({1.28f,1.64f,-2.10f},Hotspot::Shower,"Shower stall");
             if(onShift && game.atWork())
                 mark(v.resident+Vec{.14f,1.15f,.32f},Hotspot::Workbench,"Work station");
             if((!onShift && (shared || store || corner || showers || clinic)) || (onShift && game.atWork())) {
                 const Vec exit=clinic ? Vec{3.19f,0,-2.99f} : dining ? Vec{-6.92f,0,-3.13f} :
-                    common ? Vec{4.48f,0,-5.22f} : store ? Vec{2.83f,0,-2.37f} :
+                    gym ? Vec{3.30f,0,-3.71f} : common ? Vec{4.48f,0,-5.22f} : store ? Vec{2.83f,0,-2.37f} :
                     showers ? Vec{-3.37f,0,-.61f} : onShift ? Vec{2.18f,0,-1.47f} : Vec{1.78f,0,-2.98f};
                 const float yawAngle=dining || showers ? pi*.5f : 0.f;
                 const auto offset=[&](Vec p){return exit+yaw(p,yawAngle);};
@@ -2564,6 +2756,13 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
             const Vec p{-1.68f+i*1.53f+std::cos(phase)*.142f,.63f+std::sin(phase)*.142f,-1.187f};
             m.ellipsoid(p,{.096f,.067f,.029f},std::array{quilt,blue,linen}[(i+j)%3],0,std::sin(phase)*.55f,7,13);
         }
+    }
+    if(onShift && game.atWork() && !passage) {
+        const Vec top=wasteStation || maintenance ? workTray : Vec{-.76f,.906f,.61f};
+        const int units=std::min(6,completedWorkUnits(shift));
+        const int served=game.visibleMenu()[0];
+        for(int i=0;i<units;++i) workSample(m,shift.job,top+Vec{.25f*(i%3),.045f*(i/3),.16f*(i/3)},i,
+            served>=0 ? served : int((game.calendarDay()+1)%13));
     }
     if(onShift && game.theft().item>=0) {
         const auto progress=game.theft().entered/std::max(1.f,float(game.theft().length));
@@ -2620,6 +2819,11 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
         }
     }
     if(cell && !booth) {
+    if(game.encounters().cellEquipment&1) for(float x:{.02f,.34f}) {
+        m.rod({x-.09f,.075f,-2.14f},{x+.09f,.075f,-2.14f},.018f,.018f,steel);
+        for(float dx:{-.087f,.087f}) m.ellipsoid({x+dx,.075f,-2.14f},{.034f,.065f,.065f},iron);
+    }
+    if(game.encounters().cellEquipment&2) m.bevelBox({.11f,.18f,-2.23f},{.48f,.34f,.10f},.046f,maroon);
     if(setting[2]>.004f) m.ellipsoid({1.76f,1.286f,-1.88f},{.074f,.020f,.075f},Matl{{.96f,.72f,.30f},.5f,0,4.f*setting[2]});
     m.ellipsoid({.085f,1.444f,-2.256f},{.014f,.010f,.009f},Matl{{.46f,.18f,.06f},.4f,0,2.f*setting[1]},0,0,5,8);
     const float needle=-.095f+setting[1]*.144f;
@@ -2815,6 +3019,7 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
         else if(game.diningPlate()>=0 && game.diningTray().table>=0)
             target=lerp(target,diningTable(game.diningTray().table)+Vec{0,1.06f,0},.66f);
     }
+    if(gym) target={-.55f,1.0f,-1.25f};
     if(common) target={-.45f,.92f,-1.33f};
     if(corner) target={-.37f,1.02f,-.79f};
     const bool visitClose=stage==Stage::Assessment || stage==Stage::Treatment;

@@ -21,7 +21,7 @@ std::string activityName(ActivityOrder order) {
 }
 
 bool Game::activityMustWait() const {
-    return task_.request.id || pending_ || workCall().job>=0 || prison_.plate>=0 || visit_.stage!=Stage::Idle ||
+    return encounters_.trainingEnd || task_.request.id || pending_ || workCall().job>=0 || prison_.plate>=0 || visit_.stage!=Stage::Idle ||
         std::ranges::any_of(actionQueue_,[&](const auto& entry){return entry.place==prison_.place;});
 }
 
@@ -100,7 +100,7 @@ void Game::updateActionQueue() {
         skip(entry.order,"That service is no longer open to Eli.");
         return true;
     });
-    if(task_.request.id || pending_ || workCall().job>=0 || prison_.plate>=0 || visit_.stage!=Stage::Idle || confined() ||
+    if(encounters_.trainingEnd || task_.request.id || pending_ || workCall().job>=0 || prison_.plate>=0 || visit_.stage!=Stage::Idle || confined() ||
         escapeRoute_>=0 || shift_.job!=Action::Count || marketStage_!=MarketStage::Away || theft_.item>=0 ||
         exitSceneProgress()<1.f)
         return;

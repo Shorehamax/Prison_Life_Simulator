@@ -1,13 +1,86 @@
 #include "sim.hpp"
+#include "score.hpp"
+#include "foley.hpp"
+#include <cmath>
 #include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <random>
+#include <queue>
 #include <set>
 #include <stdexcept>
 
 namespace wd {
 struct Verification {
+    static void galleryPass(Game& g,int k) {
+        (k==0 ? g.prison_.plan.common : g.prison_.plan.shop)={480,1000};
+        g.prison_.lockdown=false;
+    }
+    static void galleryTile(Game& g,char tile) {g.plan_.tiles[g.encounters_.cell]=tile;}
+    static void stagePatrol(Game& g) {
+        auto& e=g.encounters_;e.guards[0].cell=e.cell;e.guards[0].waiting=0;
+    }
+    static void shortEncounter(Game& g,bool win) {
+        if(win) g.encounters_.rivalHP=1;else g.health_=800;
+    }
+    static void finishPassage(Game& g,int day,bool worked) {
+        auto paper=g.dailyPlan(day);
+        g.tick_=(day*1440+780-480)*g.minuteSteps();
+        g.service_.today.day=day;g.service_.today.plan=paper;
+        g.service_.today.crews[8].officer=inmateCount;
+        if(worked) g.settleServiceWork(Action::Repair,true);
+        else g.coverShift(8,paper.work[8].end);
+    }
+    static std::string readCrewSketch(Game& g,int district) {
+        int id=inmateCount;
+        g.communityState_.contacts[id].regard=35;
+        return g.shareSketch(id,district,false);
+    }
+    static void prepareBidNeeds(Game& g,int actor,int hunger,bool stocked) {
+        auto& p=g.prison_.people[actor];
+        p.hunger=hunger;p.thirst=8000;p.mood=8000;p.health=10000;p.earnings=20;
+        g.service_.residentHygiene[actor]=8000;
+        auto& stock=g.communityState_.contacts[actor].possessions;
+        stock.fill(0);
+        if(stocked) stock[int(Goods::Bread)]=3;
+    }
+    static bool draftBid(Game& g,int actor) {return g.draftBid(actor);}
+    static void prepareTrade(Game& g,int actor,int soil) {
+        auto& c=g.communityState_.contacts[actor];
+        c.personality=2;c.regard=0;c.possessions[int(Goods::Apple)]=1;
+        g.prison_.people[actor].hunger=1500;
+        g.prison_.people[actor].earnings=50;
+        g.service_.wardrobe[5]={GarmentState::InLocker,soil};
+        g.field_.gifts[actor].clothes[5]={};
+        g.field_.gifts[actor].objects[0]=1;g.field_.gifts[actor].condition.pieces[0]={2};
+    }
+    static void bundleStock(Game& g,int actor) {
+        auto& c=g.communityState_.contacts[actor];c.personality=2;c.regard=0;c.possessions[int(Goods::Paper)]=3;
+        auto& gift=g.field_.gifts[actor];gift.clothes[4]={GarmentState::InLocker,220};gift.clothes[5]={};
+        g.service_.wardrobe[5]={GarmentState::InLocker,410};g.service_.wardrobe[4]={};
+        g.field_.collectibles[0]=2;g.field_.carriedCondition.pieces[0]={0,1};
+        gift.objects[0]=2;gift.condition.pieces[0]={2,2};g.prison_.people[actor].earnings=30;
+        g.credits_=100;
+    }
+    static void prepareTradeSameStyle(Game& g) {g.service_.wardrobe[5]={GarmentState::InLocker,3400};}
+    static int regard(const Game& g,int actor){return g.communityState_.contacts[actor].regard;}
+    static void personality(Game& g,int actor,int temperament){
+        auto& c=g.communityState_.contacts[actor];c.personality=temperament;c.regard=1;c.courage=92;
+    }
+    static void supplyBid(Game& g) {
+        const auto& s=g.socialLife_;const int id=s.requested;
+        if(id<g.exchangeClothes && !g.personalStock(Goods(id))) g.changePersonalGood(Goods(id),1);
+        if(id>=g.exchangeClothes && id<g.exchangeFinds) {
+            int n=id-g.exchangeClothes;
+            g.service_.wardrobe[n]={GarmentState::InLocker,300};g.service_.pendingGarment=-1;
+        }
+        if(id>=g.exchangeFinds) g.field_.collectibles[id-g.exchangeFinds]=1;
+        for(int n=0;n<g.exchangeEmpty;++n) if(s.bid.want[n]) {
+            if(n<g.exchangeClothes && g.personalStock(Goods(n))>=g.personalLimit(Goods(n))) g.changePersonalGood(Goods(n),-1);
+            if(n>=g.exchangeClothes && n<g.exchangeFinds) g.service_.wardrobe[n-g.exchangeClothes]={};
+        }
+    }
+    static int roomCheck(const Game& g,int actor) {return g.inspectionMinute(actor);}
     // Put the normal tick at otherwise rare boundaries. Gameplay tests below use only public commands.
     static void nearExpiry(Game& g,int health,bool treatment) {
         g.tick_=stepsPerDay-1;
@@ -1736,6 +1809,583 @@ void newRoutines(const std::shared_ptr<Writing>& writing,const std::filesystem::
     expect(tools.size()==jobs.size(),"Two workshops used the same work prop.");
     std::cout<<"PASS  "<<tested<<" bespoke routes and activity motions, three mid-routine replays, and ten workshop prop tracks.\n";
 }
+void wingEncounters(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    const auto make=[&](unsigned seed) {
+        Game g(writing,seed,7,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.begin();g.encounter(encounterCode(EncounterAction::Enable));return g;
+    };
+    const auto roundTrip=[&](const Game& g) {
+        g.save(save);expect(Game::inspectSave(save).phase==int(g.phase()),"Slot browser rejected an encounter save.");
+        expect(Game::load(writing,save).digest()==g.digest(),"An encounter save did not reproduce its state.");
+    };
+    for(int route=0;route<3;++route) {
+        auto g=make(7);
+        g.attemptEscape(route);g.encounter(encounterCode(EncounterAction::StartMaze));
+        constexpr std::array<int,4> steps{-mazeWidth,1,mazeWidth,-1};
+        const int start=g.encounters().cell;
+        for(int d=0;d<4;++d) if(g.mazeTile(start+steps[d])=='#') {
+            g.encounter(encounterCode(EncounterAction::Move,d));expect(g.encounters().turn==0,"Moved through an arcade wall.");
+        }
+        g.advance(36);expect(g.encounters().turn==1,"The patrol did not move on its own.");
+        roundTrip(g);
+        for(char goal:std::string("123X")) {
+            int pathEnd=-1;const int from=g.encounters().cell;
+            std::array<int,mazeWidth*mazeHeight> via;via.fill(-1);
+            std::queue<int> queue;queue.push(from);via[from]=4;
+            while(!queue.empty()) {
+                int cell=queue.front();queue.pop();
+                if(g.mazeTile(cell)==goal) {pathEnd=cell;break;}
+                for(int i=0;i<4;++i) {
+                    int next=cell+steps[i];if(g.mazeTile(next)=='#' || via[next]>=0) continue;
+                    via[next]=i;queue.push(next);
+                }
+            }
+            expect(pathEnd>=0,"A route has an unreachable seal or exit.");
+            std::vector<int> moves;
+            for(int to=pathEnd;to!=from;to-=steps[via[to]]) moves.push_back(via[to]);
+            for(auto d=moves.rbegin();d!=moves.rend();++d) {
+                g.encounter(encounterCode(EncounterAction::Move,*d));
+                if(g.encounters().duel>=0) {
+                    roundTrip(g);
+                    while(g.encounters().duel>=0 && g.phase()==Phase::Playing) {
+                        g.developer(DevAction::Health,0,10000);
+                        g.encounter(encounterCode(EncounterAction::Round,0));
+                    }
+                }
+            }
+        }
+        expect(g.phase()==Phase::Escaped,"The three seals and exit did not end the sentence.");
+        roundTrip(g);
+    }
+    auto gym=make(15);
+    gym.developer(DevAction::Upgrade,int(CellUpgrade::Training),1);
+    gym.encounter(encounterCode(EncounterAction::Train,0));expect(gym.encounters().trainingEnd>gym.tick(),"Cell training failed.");
+    gym.advance(6);roundTrip(gym);
+    gym.encounter(encounterCode(EncounterAction::StopTraining));expect(gym.encounters().strength==0,"An unfinished set awarded strength.");
+    gym.encounter(encounterCode(EncounterAction::Train));gym.advance(gym.encounters().trainingEnd-gym.tick());
+    expect(gym.encounters().strength==1,"Completing training did not build strength.");
+    bool testedGym=false,testedTrade=false,testedCrew=false;
+    for(unsigned seed=1;seed<100 && !(testedGym && testedTrade && testedCrew);++seed) {
+        auto g=make(seed);auto opening=g.dailyPlan(0).common;
+        if(!opening || opening.open<480) continue;
+        g.advance((opening.open-480)*g.minuteSteps());
+        g.homeAction(HomeAction::Transfer,int(PublicPlace::Gym));g.advance(160);
+        if(g.publicPlace()!=PublicPlace::Gym) continue;
+        expect(g.facilityOpen(PublicPlace::Common),"The gym opened outside recreation hours.");
+        g.encounter(encounterCode(EncounterAction::Train,2));expect(g.encounters().trainingEnd>g.tick(),"Gym station rejected a set.");
+        g.advance(g.encounters().trainingEnd-g.tick());testedGym=g.encounters().strength>=3;
+        for(auto id:g.scenePeople()) {
+            if(!Game::isWarden(id)) {
+                g.developer(DevAction::Trust,id,90);
+                g.encounter(encounterCode(EncounterAction::Invite,id));
+                testedCrew|=g.crewCount()>0;
+            }
+            for(int i=0;i<int(arenaGear.size());++i) if(g.gearAvailable(id,i)>0) {
+                int before=g.gearAvailable(id,i);g.developer(DevAction::Credits,0,100);
+                g.encounter(encounterCode(EncounterAction::BuyGear,id*64+i));
+                expect(g.encounters().gear[i]>0 && g.gearAvailable(id,i)==before-1,"Gear exchange failed to transfer stock.");
+                testedTrade=true;break;
+            }
+        }
+        roundTrip(g);
+    }
+    expect(testedGym && testedTrade && testedCrew,"Gym, gear or crew fixture was unreachable.");
+    std::cout<<"PASS  Arcade patrols, all route exits, encounters, equipment, crew, gym queues and save restoration.\n";
+}
+void plannedOperations(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    auto make=[&](unsigned seed) {
+        Game g(writing,seed,7,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.begin();g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));return g;
+    };
+    std::set<std::vector<char>> maps;
+    std::set<int> sizes;
+    for(unsigned seed=1;seed<=12;++seed) {
+        auto g=make(seed);
+        const int kind=(seed-1)%3;
+        g.planAction(planCode(PlanAction::Target,eliSlot,kind));
+        if(kind==2) {
+            g.attemptEscape(0);expect(g.escapeRoute()<0,"The vault accepted an empty entry kit.");
+            bool loud=seed%2;
+            g.planAction(planCode(PlanAction::Entry,eliSlot,loud));
+            int item=loud ? 5 : 4;
+            g.developer(DevAction::Token,loud ? 7 : 8,1);
+            g.planAction(planCode(PlanAction::Deposit,eliSlot,item));
+            g.planAction(planCode(PlanAction::Assign,eliSlot,item));
+            expect(g.plan().members[eliSlot].kit[item]==1 && g.carriedKit(item)==0 && !g.plan().shared[item],"Issuing entry kit did not move one real item.");
+        }
+        g.attemptEscape(0);g.encounter(encounterCode(EncounterAction::StartMaze));
+        auto& p=g.plan();
+        expect(p.live && p.width>mazeWidth && p.height>mazeHeight && p.runs==1,"An operation did not open the generated board.");
+        expect(maps.insert(p.tiles).second,"Two generated layouts were identical.");sizes.insert(p.width*p.height);
+        expect(std::ranges::count(p.seen,1)>0 && std::ranges::count(p.seen,0)>100 && p.seen==p.visible,"Starting fog was missing.");
+        if(kind==2) expect(!p.members[eliSlot].kit[p.loud ? 5 : 4] && (!p.loud || g.encounters().guards[0].alert>0),"Vault entry or immediate alarm was skipped.");
+        const int startingCredits=g.credits();
+        int startingFood=0;for(int i=26;i<32;++i) startingFood+=g.packedFood(i);
+        const std::array steps{-p.width,1,p.width,-1};
+        for(char goal:std::string("123X")) {
+            auto from=g.encounters().cell;
+            std::vector<int> dir(p.tiles.size(),-1);dir[from]=4;
+            std::queue<int> q;q.push(from);int end=-1;
+            while(!q.empty() && end<0) {
+                int at=q.front();q.pop();
+                if(g.mazeTile(at)==goal) {end=at;break;}
+                for(int d=0;d<4;++d) {
+                    int n=at+steps[d];if(g.mazeTile(n)=='#' || dir[n]>=0) continue;
+                    dir[n]=d;q.push(n);
+                }
+            }
+            expect(end>=0,"A generated objective was unreachable.");
+            std::vector<int> route;
+            for(int n=end;n!=from;n-=steps[dir[n]]) route.push_back(dir[n]);
+            for(auto it=route.rbegin();it!=route.rend();++it) {
+                g.developer(DevAction::Health,0,10000);
+                g.encounter(encounterCode(EncounterAction::Move,*it));
+                while(g.encounters().duel>=0 && g.phase()==Phase::Playing) {
+                    g.developer(DevAction::Health,0,10000);g.encounter(encounterCode(EncounterAction::Round,0));
+                }
+                if(!p.live) break;
+            }
+            if(goal=='1') {
+                g.save(save);auto again=Game::load(writing,save);
+                expect(again.digest()==g.digest() && again.plan().seen==p.seen && again.plan().tiles==p.tiles,"Reload changed the generated maze or fog.");
+                expect(std::ranges::count(p.seen,1)>std::ranges::count(p.visible,1),"Explored squares did not enter memory.");
+            }
+            if(!p.live) break;
+        }
+        expect(!p.live && (kind==0 ? g.phase()==Phase::Escaped : g.phase()==Phase::Playing),"Returning from the board gave the wrong outcome.");
+        if(kind==2) expect(g.credits()>startingCredits,"A vault haul paid nothing.");
+        if(kind==1) {int after=0;for(int i=26;i<32;++i) after+=g.packedFood(i);expect(after>startingFood,"A shop haul returned no stock.");}
+    }
+    expect(sizes.size()>2,"Operations never varied in size.");
+    bool testedCrew=false,testedLeader=false;
+    for(unsigned seed=1;seed<80 && !(testedCrew && testedLeader);++seed) {
+        auto g=make(seed);auto opening=g.dailyPlan(0).common;
+        if(!opening || opening.open<480) continue;
+        g.advance((opening.open-480)*g.minuteSteps());
+        g.homeAction(HomeAction::Transfer,int(PublicPlace::Common));g.advance(160);
+        if(g.publicPlace()!=PublicPlace::Common) continue;
+        int recruit=-1;
+        for(int id:g.scenePeople()) {
+            if(g.isWarden(id)) continue;
+            g.developer(DevAction::Trust,id,90);
+            if(testedCrew && !g.proposesEscape(id)) continue;
+            g.encounter(encounterCode(EncounterAction::Invite,id));
+            if(g.crewCount()) {recruit=id;break;}
+        }
+        if(recruit<0) continue;
+        auto& p=g.plan();
+        g.developer(DevAction::Food,26,2);
+        g.planAction(planCode(PlanAction::Deposit,eliSlot,0));
+        expect(p.shared[0]==1,"The common-area locker refused a deposit.");
+        if(p.leader>=0) {
+            g.planAction(planCode(PlanAction::Assign,eliSlot,0));
+            expect(p.shared[0]==1 && p.assignedTask>0,"An NPC leader did not control the crew or assign Eli a task.");
+            g.planAction(planCode(PlanAction::Request,eliSlot,0));
+            expect(p.nextPetition>g.tick(),"A withdrawal from an NPC-led team bypassed the leader.");testedLeader=true;
+        } else {
+            g.planAction(planCode(PlanAction::Assign,recruit,0));g.planAction(planCode(PlanAction::Duty,recruit,int(Duty::Scout)));
+            expect(p.members[recruit].kit[0]==1 && p.members[recruit].pendingRole==int(Duty::Scout),"The crew orders did not reach the resident.");
+            g.advance(25*g.minuteSteps());
+            expect(!p.members[recruit].update.empty(),"Crew orders did not update in the background.");
+            g.planAction(planCode(PlanAction::Method,eliSlot,1));testedCrew=true;
+        }
+        for(int wait=0;wait<240 && g.publicPlace()!=PublicPlace::Cell && !g.homeBarrier(HomeAction::Transfer,int(PublicPlace::Cell)).empty();++wait) g.advance(1);
+        if(g.publicPlace()!=PublicPlace::Cell) {g.homeAction(HomeAction::Transfer,int(PublicPlace::Cell));g.advance(220);}
+        g.attemptEscape(1);g.encounter(encounterCode(EncounterAction::StartMaze));
+        if(!p.live || p.members[recruit].cell<0) throw std::runtime_error("Crew launch, seed "+std::to_string(seed)+" place "+std::to_string(int(g.publicPlace()))+" crew "+std::to_string(g.crewCount())+" reason "+g.escapeBarrier()+" "+g.planBarrier(1));
+        const int days=g.days();
+        g.encounter(encounterCode(EncounterAction::Withdraw));
+        expect(!p.live && p.members[recruit].state==2 && g.days()>days && p.runs==1,"Abandoning a group failed to resolve custody and security.");
+        g.save(save);expect(Game::load(writing,save).digest()==g.digest(),"Captured crew or restrictions were lost on load.");
+    }
+    expect(testedCrew && testedLeader,"Could not exercise both kinds of crew leadership.");
+    auto repeat=make(11);
+    repeat.attemptEscape(0);repeat.encounter(encounterCode(EncounterAction::StartMaze));
+    const auto firstLayout=repeat.plan().tiles;
+    repeat.encounter(encounterCode(EncounterAction::Withdraw));
+    for(int block=0;block<24;++block) {
+        for(int n=0;n<int(Need::Count);++n) repeat.developer(DevAction::Need,n,9000);
+        repeat.developer(DevAction::Health,0,10000);repeat.advance(60*repeat.minuteSteps());
+    }
+    repeat.attemptEscape(0);repeat.encounter(encounterCode(EncounterAction::StartMaze));
+    expect(repeat.plan().runs==2 && repeat.plan().tiles!=firstLayout,"Retrying a failed operation repeated its map or lost security.");
+    auto g=make(4);Score score;
+    auto sampleEnergy=[&](int n){float total=0;for(int i=0;i<n;++i) total+=std::abs(score.sample());return total;};
+    score.arrange(g,false,false);expect(sampleEnergy(22050)>1,"Music rendered silence.");
+    score.arrange(g,false,true);sampleEnergy(22050);expect(sampleEnergy(2048)<.001f,"Music did not fade to silence.");
+    score.arrange(g,true,false);expect(sampleEnergy(22050)>1,"Music failed to resume in the tutorial.");
+    std::cout<<"PASS  Twelve generated operations, fog, entry checks, inventory, loot, save replay and score mute.\n";
+}
+void fieldSessions(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    using F=FieldAction;
+    auto make=[&](unsigned seed) {
+        Game g(writing,seed,8,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.begin();g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));g.fieldAction(fieldCode(F::Enable));return g;
+    };
+    auto replay=[&](Game& g) {
+        g.save(save);auto restored=Game::load(writing,save);expect(g.digest()==restored.digest(),"Field notebook or team ledger diverged on reload.");
+    };
+    auto g=make(11);g.fieldAction(fieldCode(F::Survey));
+    auto& f=g.field();auto& p=g.plan();
+    expect(f.survey && p.live && p.width>=51 && p.height>=33,"New survey did not open a large persistent map.");
+    auto floor=f.maps[0].floor;
+    g.fieldAction(fieldCode(F::Mark));g.fieldAction(fieldCode(F::ComeHome));
+    expect(!f.survey && !p.live && !f.heat,"A clean survey return raised security.");
+    g.fieldAction(fieldCode(F::Survey));expect(f.maps[0].floor==floor,"Returning changed the walls.");
+    int start=g.encounters().cell;
+    std::vector<int> dir(floor.size(),-1);dir[start]=4;std::queue<int> q;q.push(start);
+    const std::array steps{-p.width,1,p.width,-1};int cache=-1;
+    while(!q.empty() && cache<0) {
+        int n=q.front();q.pop();if(p.tiles[n]>='e' && p.tiles[n]<'a'+cashFind) {cache=n;break;}
+        for(int d=0;d<4;++d) {int next=n+steps[d];if(g.mazeTile(next)!='#' && dir[next]<0) {dir[next]=d;q.push(next);}}
+    }
+    expect(cache>=0,"There were no collectible caches.");
+    std::vector<int> route;for(int n=cache;n!=start;n-=steps[dir[n]]) route.push_back(dir[n]);
+    auto step=[&](int d) {
+        g.developer(DevAction::Health,0,10000);g.encounter(encounterCode(EncounterAction::Move,d));
+        while(g.encounters().duel>=0 && g.phase()==Phase::Playing) {
+            g.developer(DevAction::Health,0,10000);g.encounter(encounterCode(EncounterAction::Round,0));
+        }
+    };
+    for(auto it=route.rbegin();it!=route.rend();++it) step(*it);
+    const int item=floor[cache]-'a';
+    expect(f.haul[item]>0 && f.maps[0].spent[cache],"Picking up a cache did not consume it.");
+    g.fieldAction(fieldCode(F::Mark));auto chart=f.maps[0].chart;replay(g);
+    for(int d:route) step((d+2)%4);
+    g.fieldAction(fieldCode(F::ComeHome));expect(f.payout,"Returning with goods skipped the settlement.");replay(g);
+    g.fieldAction(fieldCode(F::Pay,eliSlot,item));expect(f.collectibles[item-4]==1,"Giving a find to Eli failed.");
+    if(f.payout) g.fieldAction(fieldCode(F::Honor));
+    g.fieldAction(fieldCode(F::Use,eliSlot,item-4));expect(f.collectibles[item-4]==0,"Using a collectible did not consume it.");
+    g.attemptEscape(0);g.encounter(encounterCode(EncounterAction::StartMaze));
+    expect(p.live && !f.survey && f.maps[0].floor==floor && p.seen[cache] && p.tiles[cache]=='.',"The final operation lost the survey chart or respawned a find.");
+    const auto oldHeat=f.heat;const auto oldTiles=p.tiles;
+    g.encounter(encounterCode(EncounterAction::Withdraw));
+    expect(f.heat==oldHeat+1,"A captured expedition did not reinforce the grounds.");
+    g.fieldAction(fieldCode(F::Survey));expect(f.survey && f.maps[0].floor==floor && p.tiles!=oldTiles && f.maps[0].chart==chart,"Reinforcements changed terrain or failed to replace hazards.");
+    auto other=make(12);other.fieldAction(fieldCode(F::Survey));expect(other.field().maps[0].floor!=floor,"Different sentences shared the same map.");
+    replay(g);
+    bool inspection=false;
+    for(unsigned seed=1;seed<70 && !inspection;++seed) {
+        auto overnight=make(seed);int due=Verification::roomCheck(overnight,eliSlot);
+        if(due<482 || due>900) continue;
+        overnight.advance((due-481)*overnight.minuteSteps());
+        overnight.fieldAction(fieldCode(F::Survey));if(!overnight.field().survey) continue;
+        overnight.advance(overnight.minuteSteps());
+        expect(overnight.field().noticed && overnight.field().lastCheck==overnight.tick(),"An absent resident's scheduled room check did not raise the alarm.");
+        replay(overnight);inspection=true;
+    }
+    expect(inspection,"No scheduled room-check fixture was exercised.");
+    bool social=false;
+    for(unsigned seed=1;seed<=45 && !social;++seed) {
+        auto game=make(seed);auto& book=game.field();
+        game.developer(DevAction::Credits,0,10);game.fieldAction(fieldCode(F::CashIn,eliSlot,5));
+        expect(!book.fund,"The closed ledger accepted cash.");
+        game.fieldAction(fieldCode(F::Ledger,eliSlot,1));game.fieldAction(fieldCode(F::CashIn,eliSlot,5));game.fieldAction(fieldCode(F::Ledger));
+        game.fieldAction(fieldCode(F::Ledger,eliSlot,1));expect(book.fund==5 && !book.ledgerOpen,"The daily ledger opened twice.");
+        auto hours=game.dailyPlan(0).common;if(!hours || hours.open<480) continue;
+        game.advance((hours.open-480)*game.minuteSteps());
+        game.homeAction(HomeAction::Transfer,int(PublicPlace::Common));game.advance(260);
+        if(game.publicPlace()!=PublicPlace::Common) continue;
+        for(int actor:game.scenePeople()) {
+            if(game.isWarden(actor) || game.proposesEscape(actor)) continue;
+            game.developer(DevAction::Trust,actor,90);game.encounter(encounterCode(EncounterAction::Invite,actor));
+            if(!game.crewCount() || game.plan().leader>=0) continue;
+            const auto gifts=game.giftOptions(actor);int ng=int(Goods::Count);
+            auto gift=std::ranges::find_if(gifts,[&](int n){return n>=ng && n<ng+garmentCount;});expect(gift!=gifts.end(),"Spare issue clothing was absent from gifts.");
+            int garment=*gift-ng,soil=game.garment(garment).soil;
+            game.fieldAction(fieldCode(F::Gift,actor,*gift));
+            expect(game.garment(garment).state==GarmentState::Missing && game.personalGifts(actor)->clothes[garment].state==GarmentState::InLocker && game.personalGifts(actor)->clothes[garment].soil==soil,"A clothing gift failed to transfer ownership and condition.");
+            game.fieldAction(fieldCode(F::Call));expect(book.meeting && game.briefable(actor),"A nearby crew member missed the whistle.");
+            game.fieldAction(fieldCode(F::Agenda,eliSlot,1));game.fieldAction(fieldCode(F::Cut,actor,2));
+            expect(book.members[actor].briefed!=book.revision,"Draft changes silently informed the crew.");
+            game.fieldAction(fieldCode(F::Dispatch,actor,1));game.fieldAction(fieldCode(F::Brief));
+            expect(book.members[actor].briefed==book.revision && book.members[actor].reportAt>game.tick(),"Reading the draft did not convey the task.");
+            game.fieldAction(fieldCode(F::CloseMeeting));replay(game);
+            game.fieldAction(fieldCode(F::Dismiss,actor));expect(!game.crewCount(),"In-person dismissal failed.");social=true;break;
+        }
+    }
+    expect(social,"The live social fixture was unavailable.");
+    std::cout<<"PASS  Persistent grounds, clean return, security changes, pins, finite caches, loot, daily ledger, crew briefings and garment gifts.\n";
+}
+
+void liveGalleries(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    Game base(writing,12,14,false,true,true,true,0,true,true,true,true,true,true,true);
+    base.begin();base.encounter(encounterCode(EncounterAction::Enable));base.planAction(planCode(PlanAction::Enable));
+    base.fieldAction(fieldCode(FieldAction::Enable));base.fieldAction(fieldCode(FieldAction::LiveClock));
+    for(int k=0;k<3;++k) {
+        auto g=base;g.fieldAction(fieldCode(FieldAction::Survey,eliSlot,k));
+        const auto& map=g.field().maps[k];
+        expect(g.plan().kind==k && g.plan().live && map.width>=std::array{95,71,81}[k] && map.height>=std::array{61,45,53}[k],"The selected gallery did not open at full size.");
+        const int start=g.encounters().cell;
+        const int dir=g.mazeTile(start+1)=='#' ? 2 : 1;
+        g.encounter(encounterCode(EncounterAction::Move,dir));
+        expect(g.encounters().cell==start,"A key press advanced the maze clock.");
+        g.advance(Game::mazeStride);
+        expect(g.encounters().cell!=start,"Held direction did not advance Eli.");
+        g.encounter(encounterCode(EncounterAction::Move,4));
+        const int stationary=g.encounters().cell,turn=g.encounters().turn;
+        const auto guards=g.encounters().guards;g.advance(9*Game::mazeStride);
+        bool moved=false;for(int i=0;i<guardCount;++i) moved|=guards[i].actor>=0 && guards[i].cell!=g.encounters().guards[i].cell;
+        expect(g.encounters().cell==stationary && g.encounters().turn>turn && moved,"Waiting froze gallery patrols or moved Eli.");
+        g.fieldAction(fieldCode(FieldAction::Mark));g.save(save);
+        auto restored=Game::load(writing,save);
+        expect(restored.digest()==g.digest() && restored.field().maps[k].pins[stationary],"A saved live gallery lost its chart or clock.");
+    }
+    for(int k=0;k<2;++k) {
+        auto g=base;Verification::galleryPass(g,k);g.fieldAction(fieldCode(FieldAction::Survey,eliSlot,k));
+        expect(g.lawfulSurvey(),"The posted public hours did not admit visitors.");
+        Verification::galleryTile(g,'~');Verification::stagePatrol(g);const int shields=g.encounters().shields;
+        g.advance(3*Game::mazeStride);
+        expect(g.lawfulSurvey() && g.encounters().shields==shields && g.encounters().duel<0,"A public hazard or patrol targeted a lawful visitor.");
+        Verification::galleryTile(g,'e');g.advance(Game::mazeStride);
+        expect(!g.field().haul[4],"Walking on stock stole it without player input.");
+        auto thief=g;thief.fieldAction(fieldCode(FieldAction::Gather));
+        expect(thief.field().haul[4]==1 && !thief.lawfulSurvey(),"Taking stock did not end lawful visitor status.");
+        Verification::stagePatrol(g);g.fieldAction(fieldCode(FieldAction::Challenge));
+        expect(g.encounters().duel>=0 && g.field().clock.reported,"Challenging an officer did not register an incident.");
+        auto loser=g;Verification::shortEncounter(loser,false);loser.advance(50);
+        expect(!loser.plan().live && loser.days()>base.days() && loser.health()>0,"Defeat by a patrol did not return Eli for a ruling.");
+        Verification::shortEncounter(g,true);g.encounter(encounterCode(EncounterAction::Round,0));
+        expect(g.encounters().duel<0 && g.field().clock.reported,"Winning erased the officer report.");
+        g.fieldAction(fieldCode(FieldAction::ComeHome));
+        expect(g.days()>base.days() && seen(g,Kind::DisciplinaryExtension),"A patrol assault on a completed survey was never ruled on.");
+    }
+    auto foreman=base;int day=3;while(day<14 && foreman.renovationDistrict(day)<0) ++day;
+    const int k=foreman.renovationDistrict(day);
+    expect(k>=0 && foreman.assignmentTitle(8,foreman.dailyPlan(day))=="Passage renovation","Registration omitted the renovation shift.");
+    const auto before=foreman.field().maps[k].floor;
+    Verification::finishPassage(foreman,day,false);
+    const auto& clock=foreman.field().clock;const auto& map=foreman.field().maps[k];
+    expect(!clock.changes[k].empty() && before!=map.floor && clock.edition[k]==1,"The completed repair did not amend the district.");
+    for(int cell:clock.changes[k]) expect(!map.chart[cell],"A nonparticipant automatically learned the renovation.");
+    Verification::readCrewSketch(foreman,k);
+    expect(std::ranges::any_of(clock.changes[k],[&](int cell){return map.chart[cell]!=0;}),"A crew member could not pass on the revised sketch.");
+    Verification::finishPassage(foreman,day,true);
+    for(int cell:clock.changes[k]) expect(map.chart[cell]!=0,"A participating resident missed a revised passage.");
+    expect(clock.edition[k]==1,"Finishing the same assignment twice rebuilt the district again.");
+    std::cout<<"PASS  Live gallery controls, stationary patrols, three persistent charts, lawful hours, explicit theft, patrol rulings, completed renovations and crew sketches.\n";
+}
+
+void occasionalBids(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    const auto start=[&](unsigned seed) {
+        Game g(writing,seed,8,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.begin();g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));
+        g.fieldAction(fieldCode(FieldAction::Enable));g.exchangeDeal(-1);g.socialAction(-2);
+        return g;
+    };
+    auto probe=start(12);
+    Verification::prepareBidNeeds(probe,0,8000,false);
+    expect(!Verification::draftBid(probe,0),"A comfortable resident with no shortages started a trade.");
+    Verification::prepareBidNeeds(probe,0,1800,true);
+    expect(!Verification::draftBid(probe,0),"A hungry resident with spare food still asked Eli for food.");
+    Verification::prepareBidNeeds(probe,0,1800,false);
+    expect(Verification::draftBid(probe,0),"A hungry resident without food could not start a trade.");
+    const auto requested=probe.socialLife().requested;
+    expect(requested==int(Goods::Apple) || requested==int(Goods::Bread) || requested==int(Goods::Yogurt) ||
+        requested==int(Goods::Oats),"A resident with a food shortage asked for an unrelated item.");
+    int active=0,quiet=0;
+    for(unsigned seed=1;seed<=48;++seed) {
+        auto g=start(seed);
+        auto hours=g.dailyPlan(0).common;
+        g.advance((hours.open-480)*g.minuteSteps());
+        g.homeAction(HomeAction::Transfer,int(PublicPlace::Common));g.advance(200);
+        bool sawOffer=false;
+        while(g.publicPlace()==PublicPlace::Common) {
+            if(g.offerNearby()) {
+                expect(!sawOffer,"A declined offer triggered another trade on the same day.");
+                sawOffer=true;
+                const auto actor=g.socialLife().caller;
+                g.socialAction(Game::socialCode(actor,Game::SocialMove::PassOffer));
+                expect(g.socialLife().nextOffer==(1440-480)*g.minuteSteps(),"Declining an approach removed the day's cooldown.");
+                g.save(save);expect(Game::load(writing,save).digest()==g.digest(),"An occasional offer could not be replayed.");
+            }
+            g.advance(g.minuteSteps());
+        }
+        if(sawOffer) ++active;else ++quiet;
+    }
+    expect(active>0 && quiet>active,"A normal visit never received an offer or too many visits did.");
+    std::cout<<"PASS  Need-based offers appeared in "<<active<<" of "<<active+quiet<<" public visits, with at most one approach per day.\n";
+}
+
+void socialVisits(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    using Move=Game::SocialMove;using Stage=Game::ChatStage;
+    bool offer=false,accepted=false,countered=false,kind=false,privateLife=false,fight=false,quiet=false;
+    auto replay=[&](Game& game){game.save(save);expect(Game::load(writing,save).digest()==game.digest(),"Social visit replay diverged.");};
+    for(unsigned seed=1;seed<=100 && !(offer && accepted && countered && kind && privateLife && fight && quiet);++seed) {
+        Game g(writing,seed,8,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.begin();g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));
+        g.fieldAction(fieldCode(FieldAction::Enable));g.exchangeDeal(-1);g.socialAction(-1);
+        auto hours=g.dailyPlan(0).common;if(!hours || hours.open<480) continue;
+        g.advance((hours.open-480)*g.minuteSteps());g.homeAction(HomeAction::Transfer,int(PublicPlace::Common));g.advance(200);
+        if(g.publicPlace()!=PublicPlace::Common) continue;
+        for(int id:g.scenePeople()) {
+            auto act=[&](Game& game,Move move,int topic=0){game.socialAction(Game::socialCode(id,move,topic));};
+            auto friendly=g;act(friendly,Move::Open);
+            if(friendly.socialLife().stage!=Stage::Choosing) continue;
+            int before=Verification::regard(friendly,id);
+            act(friendly,Move::Topic,1);expect(friendly.socialLife().stage==Stage::Talking,"Music never opened a topic.");
+            act(friendly,Move::Ask);int gained=Verification::regard(friendly,id);
+            expect(gained>before && gained<=before+2,"A considerate reply did not earn a small personal benefit.");
+            act(friendly,Move::Topic,1);act(friendly,Move::Listen);
+            expect(Verification::regard(friendly,id)==gained,"Repeated replies farmed regard without any elapsed time.");
+            act(friendly,Move::Topic,2);act(friendly,Move::Dismiss);
+            expect(Verification::regard(friendly,id)<gained && friendly.socialLife().stage==Stage::Refused,"A rude reply failed to affect the contact.");
+            act(friendly,Move::Leave);act(friendly,Move::Open);
+            expect(friendly.socialLife().stage==Stage::Refused,"Reopening bypassed the refusal.");
+            replay(friendly);kind=true;
+            auto guarded=g;Verification::personality(guarded,id,5);act(guarded,Move::Open);
+            if(guarded.socialLife().stage==Stage::Choosing) {
+                act(guarded,Move::Topic,5);expect(guarded.socialLife().stage==Stage::Refused && Verification::regard(guarded,id)<1,"A reserved contact ignored the private topic.");
+                privateLife=true;
+            }
+            for(int i=0;i<6;++i) act(guarded,Move::Insist);
+            expect(guarded.encounters().duel<0 && guarded.socialLife().memory[id].pressure==6,"A reserved contact failed to maintain a verbal boundary.");quiet=true;
+            auto angry=friendly;Verification::personality(angry,id,3);
+            int old=Verification::regard(angry,id);act(angry,Move::Insist);
+            expect(angry.encounters().duel<0 && Verification::regard(angry,id)<old,"A first push skipped the warning.");
+            for(int i=0;i<8 && angry.encounters().duel<0;++i) act(angry,Move::Insist);
+            if(angry.encounters().duel==id) fight=true;
+            break;
+        }
+        for(int i=0;i<(hours.close-hours.open) && g.publicPlace()==PublicPlace::Common;++i) {
+            if(!g.offerNearby()) {g.advance(g.minuteSteps());continue;}
+            const auto bid=g.socialLife().bid;const int actor=g.socialLife().caller;offer=true;replay(g);
+            auto pass=g;int funds=pass.credits(),regard=Verification::regard(pass,actor);
+            pass.socialAction(Game::socialCode(actor,Move::PassOffer));expect(pass.socialLife().caller<0 && pass.credits()==funds && Verification::regard(pass,actor)==regard,"Passing a trade changed money or trust.");replay(pass);
+            auto take=g;Verification::supplyBid(take);
+            if(take.proposeTrade(actor,bid).accepted) {
+                expect(take.socialLife().caller<0 && take.credits()==funds+bid.charge-bid.pay,"The caller didn't finish their quoted deal.");accepted=true;
+            }
+            auto revise=g;revise.developer(DevAction::Credits,0,100);
+            auto owned=revise.exchangeOptions(actor,true);
+            for(auto id:owned) if(id<Game::exchangeClothes) {
+                Game::TradeBasket revised;revised.give[id]=1;revised.charge=1;
+                auto result=revise.proposeTrade(actor,revised);
+                if(result.counter) result=revise.proposeTrade(actor,*result.counter);
+                if(result.accepted) {expect(revise.socialLife().caller<0,"Negotiated deal left a stale invitation.");replay(revise);countered=true;break;}
+            }
+            break;
+        }
+    }
+    expect(offer && accepted && countered && kind && privateLife && fight && quiet,"Missing a social visit or conversation branch.");
+    std::cout<<"PASS  Resident approaches, asking without inventory knowledge, trade replies, per-person boundaries, varied topics, escalation and save replay.\n";
+}
+void marketAndFoley(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    std::set<unsigned long long> sounds;
+    for(int i=1;i<int(Sound::Count);++i) {
+        Foley synth;synth.trigger(Sound(i));
+        unsigned long long hash=1469598103934665603ull;
+        float peak=0;
+        for(int n=0;n<44100;++n) {
+            const float sample=synth.sample();
+            expect(std::isfinite(sample),"An effect generated an invalid audio sample.");
+            peak=std::max(peak,std::abs(sample));
+            hash=(hash^static_cast<unsigned>(int(sample*32767)))*1099511628211ull;
+        }
+        expect(peak>.001f && synth.sample()==0 && sounds.insert(hash).second,"A sound was silent, duplicated or failed to decay.");
+    }
+    const int none=Game::exchangeEmpty,find=Game::exchangeFinds,cardigan=Game::exchangeClothes+5;
+    for(unsigned seed=1;seed<50;++seed) {
+        Game g(writing,seed,8,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.begin();g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));
+        g.fieldAction(fieldCode(FieldAction::Enable));g.exchangeDeal(-1);
+        auto hours=g.dailyPlan(0).common;if(!hours || hours.open<480) continue;
+        g.advance((hours.open-480)*g.minuteSteps());g.homeAction(HomeAction::Transfer,int(PublicPlace::Common));g.advance(260);
+        if(g.publicPlace()!=PublicPlace::Common) continue;
+        for(int actor:g.scenePeople()) {
+            if(g.isWarden(actor)) continue;
+            auto opt=g.exchangeOptions(actor,false);
+            auto candidate=std::ranges::find_if(opt,[&](int id) {
+                return id>=Game::exchangeClothes && id<find && g.garment(id-Game::exchangeClothes).state==GarmentState::Missing;
+            });
+            if(candidate==opt.end()) continue;
+            int cloth=*candidate,slot=cloth-Game::exchangeClothes;
+            auto deal=[&](Game& party,int give,int get,int cash) {party.exchangeDeal(Game::exchangeCode(actor,give,get,cash));};
+            int soil=g.personalGifts(actor)->clothes[slot].soil;
+            g.developer(DevAction::Credits,0,100);int start=g.credits();
+            deal(g,none,cloth,60);
+            expect(g.credits()==start-60 && g.garment(slot).state==GarmentState::InLocker && g.garment(slot).soil==soil,"Clothing purchase lost funds or condition.");
+            deal(g,none,cloth,60);
+            expect(g.credits()==start-60,"An unavailable garment was sold twice.");
+            deal(g,cloth,none,-1);
+            expect(g.credits()==start-59 && g.garment(slot).state==GarmentState::Missing && g.personalGifts(actor)->clothes[slot].soil==soil,"The seller did not receive the garment or pay Eli.");
+            g.save(save);expect(Game::load(writing,save).digest()==g.digest(),"A completed exchange diverged on replay.");
+            {
+                Game market=g;
+                Game::TradeBasket basket;basket.want[cloth]=1;basket.pay=1;
+                const auto beforeTrade=market.digest();
+                auto reply=market.proposeTrade(actor,basket);
+                if(!reply.accepted) {
+                    expect(reply.counter && market.digest()==beforeTrade,"Negotiating moved property or failed to give payable terms.");
+                    expect(market.proposeTrade(actor,*reply.counter).accepted,"The NPC refused their own counteroffer.");
+                    market.save(save);expect(Game::load(writing,save).digest()==market.digest(),"Bundle replay changed after accepting a counteroffer.");
+                }
+            }
+            {
+                Game market=g;market.developer(DevAction::Credits,0,100);Game::TradeBasket terms;
+                terms.want[cloth]=1;terms.pay=75;terms.charge=1;
+                int extra=-1,offered=0;
+                for(int id:market.exchangeOptions(actor,false)) if(id<Game::exchangeClothes && market.personalStock(Goods(id))<1) {extra=id;break;}
+                if(extra>=0) terms.want[extra]=1;
+                for(int id:market.exchangeOptions(actor,true)) if(id!=extra && id<Game::exchangeClothes && offered<2) {terms.give[id]=1;++offered;}
+                auto reply=market.proposeTrade(actor,terms);
+                if(reply.counter) reply=market.proposeTrade(actor,*reply.counter);
+                if(!reply.accepted) throw std::runtime_error("A payable live-stock bundle failed: "+reply.words);
+                expect(extra>=0 || offered>0,"Missing the second item in the replay fixture.");
+                market.save(save);expect(Game::load(writing,save).digest()==market.digest(),"A multi-item transaction changed on save/load.");
+            }
+            Verification::prepareTrade(g,actor,9500);int before=g.credits();
+            deal(g,cardigan,none,-12);
+            expect(g.garment(5).soil==9500 && g.credits()==before,"An overpriced dirty garment sold.");
+            deal(g,none,int(Goods::Apple),30);
+            expect(g.credits()==before && g.contactLine().find("last food")!=std::string::npos,"A hungry resident gave up their last food.");
+            Verification::prepareTrade(g,actor,50);int held=g.field().collectibles[0];
+            deal(g,cardigan,find,-5);
+            expect(g.garment(5).state==GarmentState::Missing && g.personalGifts(actor)->clothes[5].soil==50 &&
+                g.credits()==before+5 && g.field().collectibles[0]==held+1 && g.personalGifts(actor)->objects[0]==0,
+                "An item-plus-credit exchange failed to settle both inventories.");
+            expect(g.exchangeCondition(actor,find,true)=="Well kept","A collectible lost its condition on purchase.");
+            deal(g,find,none,-1);
+            expect(g.field().collectibles[0]==held && g.credits()==before+6 && g.personalGifts(actor)->objects[0]==1 && g.exchangeCondition(actor,find,false)=="Well kept","A field find could not be sold back.");
+            Verification::prepareTrade(g,actor,80);
+            deal(g,cardigan,none,-1);
+            // Give Eli another copy through the shop fixture and trade the two copies of one style.
+            Verification::prepareTradeSameStyle(g);
+            deal(g,cardigan,cardigan,25);
+            expect(g.garment(5).soil==80 && g.personalGifts(actor)->clothes[5].soil==3400,"A same-style swap lost a garment or its wear.");
+            {
+                Game market=g;Verification::bundleStock(market,actor);
+                Game::TradeBasket basket;
+                basket.give[cardigan]=1;basket.want[Game::exchangeClothes+4]=1;
+                basket.give[find]=2;basket.want[find]=2;basket.want[int(Goods::Paper)]=2;
+                basket.pay=35;basket.charge=4;
+                const auto before=market.credits();
+                auto invalid=basket;invalid.give[find]=3;
+                const auto clean=market.digest();
+                expect(!market.proposeTrade(actor,invalid).accepted && market.digest()==clean,"An invalid bundle partially settled.");
+                expect(market.proposeTrade(actor,basket).accepted && market.credits()==before-31 &&
+                    market.garment(4).soil==220 && market.personalGifts(actor)->clothes[5].soil==410 &&
+                    market.field().carriedCondition.pieces[0]==std::vector<unsigned char>({2,2}) &&
+                    market.personalGifts(actor)->condition.pieces[0]==std::vector<unsigned char>({0,1}),
+                    "A mixed multi-item settlement lost a garment, credits or a collectible's condition.");
+                expect(!market.proposeTrade(actor,basket).accepted,"An already transferred basket was sold twice.");
+                auto encoded=basket.encode();
+                expect(Game::TradeBasket::decode(encoded).encode()==encoded,"A multi-line trade did not round-trip.");
+                auto dry=g;Verification::bundleStock(dry,actor);
+                Game::TradeBasket poor;poor.give[find]=1;poor.want[Game::exchangeClothes+4]=1;poor.pay=1;
+                auto counter=dry.proposeTrade(actor,poor);
+                expect(counter.counter && !counter.accepted && dry.garment(4).state==GarmentState::Missing,
+                    "A resident failed to negotiate an underpriced jacket.");
+                auto proposal=*counter.counter;
+                expect(proposal.pay>poor.pay && dry.proposeTrade(actor,proposal).accepted,"The revised mixed offer failed revalidation.");
+            }
+            std::cout<<"PASS  Multi-item and cash bundles, item condition, counteroffers, atomic settlement, replay and sound.\n";
+            std::cout<<"PASS  Two-sided exchanges, clothing condition, NPC needs, cash, collectibles, replay and distinct finite sound effects.\n";return;
+        }
+    }
+    expect(false,"A reachable trade partner was missing.");
+}
+
 void escapeScenarios(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
     bool officer=false, fatal=false, extension=false, won=false;
     for(int route=0;route<3;++route) {
@@ -1833,7 +2483,7 @@ int main(int argc,char** argv) try {
     }} cleanup{saves};
     std::cout<<"PASS  Validated "<<writing->lines().size()<<" distinct authored lines and report fragments.\n";
     physics(); replay(writing,saves); allActions(writing); survival(writing,saves); medicine(writing); narrative(writing);
-    modern(writing,saves); dailyVariety(writing,saves); workEmergencies(writing,saves); stagedCare(writing,saves); progressionAndEnvironment(writing,saves); renovations(writing,saves); medicalReports(writing,saves); balancedWorkAndCare(writing,saves); expandedEconomy(writing,saves); communalPrison(writing,saves); communityPrison(writing,saves); prisonServices(writing,saves); clinicAndTravel(writing,saves); dailyApplications(writing,saves); optionalShowerSupplies(writing,saves); queuedActivities(writing,saves); refinedServices(writing,saves); morningRegistration(writing,saves); tougherSurvival(writing); newRoutines(writing,saves); escapeScenarios(writing,saves); deathSentences(writing,saves);
+    modern(writing,saves); dailyVariety(writing,saves); workEmergencies(writing,saves); stagedCare(writing,saves); progressionAndEnvironment(writing,saves); renovations(writing,saves); medicalReports(writing,saves); balancedWorkAndCare(writing,saves); expandedEconomy(writing,saves); communalPrison(writing,saves); communityPrison(writing,saves); prisonServices(writing,saves); clinicAndTravel(writing,saves); dailyApplications(writing,saves); optionalShowerSupplies(writing,saves); queuedActivities(writing,saves); refinedServices(writing,saves); morningRegistration(writing,saves); tougherSurvival(writing); newRoutines(writing,saves); wingEncounters(writing,saves); plannedOperations(writing,saves); fieldSessions(writing,saves); marketAndFoley(writing,saves); liveGalleries(writing,saves); occasionalBids(writing,saves); socialVisits(writing,saves); escapeScenarios(writing,saves); deathSentences(writing,saves);
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<"FAIL  "<<e.what()<<'\n';

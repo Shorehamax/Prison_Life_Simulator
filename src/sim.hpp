@@ -1,10 +1,13 @@
 #pragma once
+#include <optional>
 #include "physics.hpp"
 #include "care.hpp"
 #include "routine.hpp"
 #include "prison.hpp"
 #include "community.hpp"
 #include "operations.hpp"
+#include "field.hpp"
+#include "encounter.hpp"
 #include <array>
 #include <bitset>
 #include <filesystem>
@@ -89,7 +92,7 @@ private:
 };
 
 struct Event { Tick tick{}; Kind kind{}; Action action=Action::Count; unsigned request{}; int detail{}; std::string participant, note; };
-struct Input { Tick tick{}; Action action{}; int command=0, argument=0; };
+struct Input { Tick tick{}; Action action{}; int command=0, argument=0; std::string payload; };
 struct Request { Action action=Action::Count; unsigned id{}; };
 enum class ActivityType { Routine, Wear, Shower, CleanSpill, PackedMeal, CounterMeal };
 struct ActivityOrder {
@@ -252,7 +255,7 @@ public:
     const DiningTray& diningTray() const {return service_.tray;}
     float mealLineProgress(float alpha=0) const;
     int mealLinePosition() const {return prison_.queueAhead;}
-    std::vector<int> canteenDishes(int category,bool extras) const;
+    std::vector<int> canteenDishes(int category,bool extras,bool displayStock=false) const;
     bool awaitingDiningTray() const;
     bool needsDiningTable() const;
     bool diningTableFree(int table) const;
@@ -423,6 +426,88 @@ public:
     Tick escapeElapsed() const { return tick_-escapeStarted_; }
     int escapeChance(int route) const;
     std::string escapeBarrier() const;
+    const auto& residentTray(int actor) const {return residentTrays_.at(actor);}
+    const FieldBook& field() const {return field_;}
+    static constexpr int exchangeClothes=int(Goods::Count),exchangeFinds=exchangeClothes+garmentCount,exchangeGear=exchangeFinds+cashFind-4,exchangeEmpty=exchangeGear+int(arenaGear.size());
+    static_assert(exchangeEmpty<64);
+    struct TradeBasket {
+        std::array<int,exchangeEmpty> give{},want{};
+        int pay{},charge{};
+        std::string encode() const;
+        static TradeBasket decode(const std::string& data);
+    };
+    struct TradeReply {
+        std::string words;
+        std::optional<TradeBasket> counter;
+        bool accepted{};
+    };
+    enum class SocialMove { Open, Listen, Ask, Dismiss, Insist, Leave, PassOffer, Topic };
+    static constexpr std::array smallTopics{"Food","Music","Sport","Work","Weather","Family","Books","Old neighbourhoods"};
+    static constexpr int socialCode(int actor,SocialMove move,int topic=0) {return actor*32+int(move)+topic;}
+    enum class ChatStage { Closed, Choosing, Talking, Refused, Answered };
+    struct ConversationMemory {
+        int generation=-1,pressure{},visits{};
+        Tick quietUntil{},lastReward=-100000;
+        std::array<int,smallTopics.size()> topicDay{};
+    };
+    struct SocialLife {
+        bool enabled{}, occasionalBids{};
+        int caller=-1,callerGeneration=-1,requested=-1,chatActor=-1,topic=-1;
+        PublicPlace place=PublicPlace::Cell;
+        Tick approached{},nextOffer{},returnAt{};
+        int returnActor=-1;
+        PublicPlace returnPlace=PublicPlace::Cell;
+        TradeBasket bid{};
+        std::string opening;
+        ChatStage stage=ChatStage::Closed;
+        std::array<ConversationMemory,actorCount> memory;
+    };
+    const SocialLife& socialLife() const {return socialLife_;}
+    bool offerNearby() const;
+    void socialAction(int code);
+    TradeReply proposeTrade(int actor,const TradeBasket& terms);
+    int exchangeStock(int actor,int item,bool mine) const;
+    static int exchangeCode(int actor,int offered,int wanted,int cash) {return (actor<<22)|(offered<<16)|(wanted<<10)|(std::clamp(cash,-511,511)+511);}
+    void exchangeDeal(int code);
+    bool trading() const {return trading_;}
+    std::vector<int> exchangeOptions(int actor,bool mine) const;
+    std::string exchangeLabel(int id) const;
+    std::string exchangeCondition(int actor,int id,bool mine,int first=0,int count=1) const;
+    void fieldAction(int code);
+    bool visitorHours(int district) const;
+    bool lawfulSurvey() const;
+    int renovationDistrict(Tick day) const;
+    static constexpr int mazeStride=9;
+    std::string surveyBarrier() const;
+    bool briefable(int id) const;
+    std::vector<int> giftOptions(int actor) const;
+    std::string giftLabel(int item) const;
+    int fieldSecurity() const {return field_.enabled ? field_.deploymentHeat : plan_.runs;}
+    int shareWeight() const;
+    const GiftStock* personalGifts(int id) const {return field_.enabled && id>=0 && id<actorCount && field_.gifts[id].generation==communityState_.contacts[id].generation+1 ? &field_.gifts[id] : nullptr;}
+    void planAction(int code);
+    const PlanState& plan() const {return plan_;}
+    int mapWidth() const {return plan_.live ? plan_.width : mazeWidth;}
+    int mapHeight() const {return plan_.live ? plan_.height : mazeHeight;}
+    std::vector<int> teamRoster() const;
+    int sealOfficer() const;
+    int carriedKit(int item) const;
+    std::string planBarrier(int route=-1) const;
+    int combatGear(int item) const;
+    const Encounters& encounters() const {return encounters_;}
+    void encounter(int code);
+    std::string trainingBarrier(int station) const;
+    char mazeTile(int cell) const;
+    int escapeKit(int route) const;
+    std::string kitDescription(int route) const;
+    int crewCount() const;
+    int gymStation(int actor) const {return (actor+int(calendarDay()))/3%3;}
+    bool refusesPayment(int actor) const {return encounters_.used && isWarden(actor) && communityState_.contacts[actor].honesty>=77 && communityState_.contacts[actor].regard<45;}
+    int gearPrice(int actor,int item) const {return arenaGear.at(item).price+std::max(0,-communityState_.contacts.at(actor).regard)/12;}
+    int gearAvailable(int actor,int item) const;
+    bool capitalResident(int actor) const;
+    bool proposesEscape(int actor) const;
+    std::string greeting(int actor) const;
     void attemptEscape(int route);
     void switchRoom(int index);
     unsigned property() const { return packed_; }
@@ -530,11 +615,12 @@ private:
     void requestCorner(int actor,int reason);
     void enterCorner(int actor,int reason,int motive);
     void leaveCorner();
-    void resolveConfrontation(int actor,bool initiated);
+    void resolveConfrontation(int actor,bool initiated,int roundImpact=0);
     void askForInformation(int actor,int topic,int price,int gift=-1);
     void answerQuestion(int actor,int argument);
     int estimateTruth(int topic) const;
     void exchangePerson(int actor,Goods good,int price,bool selling);
+    int personalLimit(Goods item) const;
     void transferGood(int actor,Goods good,int direction);
     void sendSalesOffer(int item,int price,bool fitting);
     int countWatching() const;
@@ -641,6 +727,60 @@ private:
     bool theftUsed_{}, crisisDeath_{};
     int crisisMinutes_{}, neglectedMinutes_{}, decisiveDamage_{};
     std::array<int,5> criticalMinutes_{};
+    std::array<std::array<int,3>,inmateCount> residentTrays_{};
+    Encounters encounters_{};
+    PlanState plan_{};
+    FieldBook field_{};
+    bool trading_{};
+    SocialLife socialLife_;
+    void socialMinute(int minute);
+    bool draftBid(int actor);
+    void endBid();
+    void startSocialDuel(int actor);
+    std::string socialWords(int actor,std::string key);
+    void tellContact(int actor,std::string words);
+    void stockExchange(int actor);
+
+    int exchangeValue(int actor,int item,bool buyingFromEli,int copy=0) const;
+    void moveExchangeItem(int actor,int item,bool toEli);
+    int inspectionMinute(int id) const;
+    int patrolSector(int guard,int leg) const;
+    void fieldMinute();
+    void prepareDistrict(int district);
+    void renovateDistrict(int district,bool participated);
+    void walkDistricts(int minute);
+    std::string shareSketch(int actor,int district,bool paid);
+    void patrolRuling();
+    void districtBeat();
+    std::string fieldVoice(int id,int subject);
+    void observeField();
+    void enterField();
+    void concludeField(bool clear);
+    void giveShare(int id,int item,int count);
+    void honorShares();
+    void finishShares();
+    std::string fieldReport(int id,int topic,bool paid);
+    void relayBrief(int actor);
+    void mapDiscovery(int cell);
+    int activeCrewSize() const;
+    int fieldPatrolGoal(int guard) const;
+    bool deployable(int id) const;
+    void generateOperation();
+    void resolveOperation(bool success);
+    void crewTurn();
+    void revealMap();
+    void updateCrew();
+    int planRoll(int bound);
+    void moveKit(int item,int amount);
+    int nextMapStep(int from,int to,bool avoidPatrol) const;
+    void changePersonalGood(Goods item,int direction);
+    void startRound(int actor,int guard);
+    void settleCrew(bool eliClear);
+    void mazeTurn(int direction);
+    void endMaze(bool caught);
+    void fightRound(int move);
+    void updateTraining();
+    int rivalGear(int actor) const;
     int escapeRoute_=-1, escapeDecision_=-1, initialDays_{}; Tick escapeStarted_{}, nextEscape_{};
     void resolveEscape();
 

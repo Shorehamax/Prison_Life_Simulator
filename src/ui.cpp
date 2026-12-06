@@ -9,9 +9,9 @@ namespace wd {
 namespace {
 constexpr Ink ink(unsigned value,float a=1) { return {
     ((value>>16)&255)/255.f,((value>>8)&255)/255.f,(value&255)/255.f,a}; }
-constexpr auto night=ink(0x17212b), coal=ink(0x24323e), line=ink(0x45525c), pale=ink(0xf4eedc),
-    muted=ink(0xa2aea0), gold=ink(0xe8ae73), paper=ink(0xf3eee5), outline=ink(0xcac4b4),
-    dark=ink(0x27362d), faded=ink(0x5a665a), evergreen=ink(0x355569), soft=ink(0xe1e7e6),
+constexpr auto night=ink(0x292c38), coal=ink(0x24323e), line=ink(0x45525c), pale=ink(0xf4eedc),
+    muted=ink(0xa2aea0), gold=ink(0xe8ae73), paper=ink(0xf5e5c8), outline=ink(0xc5ae89),
+    dark=ink(0x33343b), faded=ink(0x5a665a), evergreen=ink(0x386760), soft=ink(0xe1e7e6),
     reddish=ink(0x984f35), white=ink(0xfff9e9);
 std::string visitStatus(Stage stage) {
     switch(stage) {
@@ -106,24 +106,35 @@ bool Interface::bind(Rect box,Command command,int n) {
 }
 void Interface::toggle(Rect b,std::string_view name,Command command,int n,bool state) {
     const bool hot=bind(b,command,n);
-    rect(b,hot ? line : coal); border(b,hot ? gold : line);
+    illustratedCard(b,hot ? line : coal,7);
     label(b.x+7,b.y+b.h*.5f+4,name,12,pale,1);
     const float x=b.x+b.w-34,y=b.y+b.h*.5f;
-    rect({x,y-6,26,12},state ? gold : line);
+    round({x,y-7,28,14},7,night);round({x+1,y-6,26,12},6,state ? gold : line);
     point(x+(state ? 20 : 6),y,5,state ? night : white);
+}
+void Interface::illustratedCard(Rect box,Ink fill,float radius) {
+    const auto edge=ink(0x34303a);
+    round({box.x+1,box.y+2,box.w,box.h},radius,ink(0x1d1924,.42f));
+    round(box,radius,edge);
+    round({box.x+1.6f,box.y+1.5f,box.w-3.2f,box.h-3.3f},std::max(1.f,radius-1.4f),fill);
 }
 void Interface::button(Rect box,std::string_view words,Command command,int n,bool selected,bool light,bool strong) {
     const bool hovered=bind(box,command,n);
-    auto fill=light ? (selected ? evergreen : (hovered ? soft : paper)) : (selected ? ink(0x425f50) : hovered ? line : coal);
-    auto text=light && !selected ? dark : pale;
-    if(strong) {
-        fill=light ? (hovered ? ink(0x81523a) : reddish) : (hovered ? ink(0xe3bd8c) : gold);
-        text=light ? white : night;
-    }
-    rect(box,fill);
-    border(box,light ? (selected || strong ? fill : outline) : (strong ? fill : line));
-    if(focus_==static_cast<int>(controls_.size())-1) border({box.x+2,box.y+2,box.w-4,box.h-4},light ? gold : muted);
-    label(box.x+(box.w-measure(words,13,1))*.5f,box.y+box.h*.5f+4.5f,words,13,text,1);
+    const auto key=(std::uint64_t(unsigned(command))<<32)|unsigned(n);
+    float& progress=hoverLevels_[key];
+    progress=still_ ? float(hovered) : mix(progress,float(hovered),1-std::exp(-uiDelta_*17.f));
+    auto fill=light ? (selected ? ink(0x416964) : ink(0xf7e7c4)) : selected ? ink(0x46716b) : ink(0x445762);
+    Ink text=light && !selected ? dark : pale;
+    if(strong) {fill=light ? ink(0xa1503e) : ink(0xedbd77);text=light ? white : night;}
+    const Ink glow=(strong || selected || !light) ? ink(0xffda97) : ink(0xf6c77d);
+    const float k=progress*(light && !strong && !selected ? .73f : .25f);
+    fill={mix(fill.r,glow.r,k),mix(fill.g,glow.g,k),mix(fill.b,glow.b,k),1};
+    Rect face=box;face.y-=progress*1.3f;
+    illustratedCard(face,fill,std::min(8.f,box.h*.26f));
+    rule(face.x+8,face.y+3,std::max(0.f,face.w-16),ink(0xfff4da,.29f));
+    if(focus_==static_cast<int>(controls_.size())-1) border({face.x+3,face.y+3,face.w-6,face.h-6},gold);
+    const float size=std::min(13.f,13.f*(face.w-10)/std::max(1.f,measure(words,13,1)));
+    label(face.x+(face.w-measure(words,size,1))*.5f,face.y+face.h*.5f+size*.34f,words,size,text,1);
 }
 void Interface::round(Rect b,float radius,Ink color) {
     const float r=std::min({radius,b.w*.5f,b.h*.5f});
@@ -166,10 +177,11 @@ void Interface::icon(float x,float y,float size,Ink c,int type) {
 }
 void Interface::header(const Game& g,const Screen& ui,float w) {
     if(g.operations() && !ui.legacyControls) {
-        const auto back=ink(0x10191d), text=ink(0xf4f1e7), dim=ink(0xa4b4b3);
+        const auto back=ink(0x353b49), text=ink(0xf4f1e7), dim=ink(0xa4b4b3);
         rect({0,0,w,64},back);
-        rule(24,63,w-48,ink(0x2a393d));
-        icon(24,20,24,ink(0xf1bf87),0);
+        rect({0,59,w,5},ink(0x302c33));rule(0,59,w,ink(0xe4af76));
+        round({18,11,39,39},9,ink(0x282936));round({20,12,35,35},8,ink(0xc58963));
+        icon(27,19,21,ink(0xffe2a7),0);
         label(60,43,"Window Diary",26,text,2);
         const auto day=g.phase()==Phase::Ready ? std::string("Intake") : g.deathSentence() && g.phase()==Phase::Playing ?
             "Execution in "+g.deadlineCountdown() : "Day "+std::to_string(g.calendarDay()+1)+" of "+std::to_string(g.days());
@@ -228,13 +240,15 @@ void Interface::header(const Game& g,const Screen& ui,float w) {
     button({right+138,29,74,32},"Controls",Command::Help,0,ui.panel==Panel::Help);
 }
 void Interface::intake(const Game& g,const Screen& ui,Rect r,bool hasSave) {
-    rect(r,paper);
+    illustratedCard(r,paper,12);
+    round({r.x+r.w-66,r.y+9,46,48},8,ink(0xbacabd));
+    portrait(r.x+r.w-42,r.y+53,.22f,-1,false,ui.reduced);
     const float x=r.x+20,w=r.w-40;
     label(x,r.y+43,"Eli Mercer",30,dark,2);
     label(x,r.y+72,"Length of sentence",14,faded,1);
     const Rect field{x,r.y+84,w,42};
     bool hover=bind(field,Command::ChooseDays,0);
-    rect(field,white);border(field,ui.editDays||hover ? evergreen : outline);
+    illustratedCard(field,ui.editDays||hover ? soft : white,7);
     label(x+12,field.y+29,ui.daysText+(ui.editDays ? "|" : ""),22,dark,2);
     label(x+w-49,field.y+26,"days",14,faded);
     toggle({x,r.y+138,w,32},"Death sentence",Command::SentenceType,0,ui.deathSentence);
@@ -249,7 +263,7 @@ void Interface::intake(const Game& g,const Screen& ui,Rect r,bool hasSave) {
         const Rect b{x+(slot%2)*(bw+8),r.y+257+(slot/2)*37.f,bw,32};
         ++slot;
         bool hot=bind(b,Command::Pack,i);
-        rect(b,packed ? evergreen : hot ? soft : white);border(b,packed ? evergreen : outline);
+        illustratedCard(b,packed ? evergreen : hot ? soft : white,6);
         label(b.x+8,b.y+22,properties[i].name,13,packed ? white : dark,1);
         if(packed) point(b.x+b.w-10,b.y+17,3,gold);
     }
@@ -333,7 +347,7 @@ void Interface::shop(const Game& g,const Screen& ui,Rect r) {
             (action==Command::Trade && tradeItems[argument].price>=0 && !g.vendorAvailable(2,argument)))) price="Out of stock";
         const Rect card{x,y+142+row*57.f,w,51};
         const bool hot=bind(card,action,argument);
-        rect(card,hot ? soft : white);border(card,outline);
+        illustratedCard(card,hot ? soft : white,6);
         label(x+8,card.y+17,name,14,dark,1);
         label(x+w-8-measure(price,11,1),card.y+17,price,11,evergreen,1);
         auto notes=wrap(description,11,w-16);
@@ -562,7 +576,8 @@ void Interface::care(const Game& g,const Screen& ui,Rect r) {
         label(x,y+298,"Entered "+std::to_string(risk.entered)+" / "+std::to_string(risk.length)+
             "    Errors "+std::to_string(risk.mistakes),13,evergreen,1);
     } else if(shift.job!=Action::Count) {
-        label(x,y+95,shift.showerMaintenance ? "Service shower stalls" : info(shift.job).label,18,dark,1);
+        const bool passage=shift.job==Action::Repair && g.renovationDistrict(g.calendarDay())>=0;
+        label(x,y+95,passage ? "Passage renovation" : shift.showerMaintenance ? "Service shower stalls" : info(shift.job).label,18,dark,1);
         if(shift.stage==ShiftStage::Departing || shift.stage==ShiftStage::Returning || shift.waitingForDoctor) {
             const std::string status=shift.waitingForDoctor ? visitStatus(g.visit().stage) :
                 shift.stage==ShiftStage::Departing ? "Walking to the "+std::string(jobInfo(shift.job).room)+"." : "Walking back to the cell.";
@@ -704,6 +719,411 @@ void Interface::notes(const Game& game,const Screen&,Rect room) {
     for(std::size_t i=0;i<std::min<std::size_t>(lines.size(),3);++i)
         label(b.x+65,b.y+44+18*i,lines[i],16,pale,3);
 }
+void Interface::planBoard(const Game& g,const Screen& ui,Rect b) {
+    const auto& p=g.plan();
+    const float x=b.x+23,w=b.w-46,top=b.y+76,third=(w-12)/3,half=(w-8)/2;
+    const bool storageOnly=ui.panel==Panel::TeamLocker;
+    const int page=storageOnly ? 2 : ui.planTab,k=ui.planKit;
+    auto roster=g.teamRoster();
+    const int pos=std::clamp(ui.planPerson,0,int(roster.size())-1),id=roster[pos];
+    auto name=[&](int who){return who==eliSlot ? std::string("Eli") : g.personName(who);};
+    auto send=[&](Rect area,const std::string& title,PlanAction action,int actor,int item,bool allowed=true,bool selected=false) {
+        if(g.field().enabled && (action==PlanAction::Deposit || action==PlanAction::Request || action==PlanAction::Take || action==PlanAction::Assign || action==PlanAction::Return)) allowed=allowed && g.field().ledgerOpen;
+        if(allowed) button(area,title,Command::PlanOrder,planCode(action,actor,item),selected,true);
+        else {round(area,6,ink(0xe4d7be));label(area.x+9,area.y+area.h*.5f+4,title,12,faded,1);}
+    };
+    if(!storageOnly) for(int i=0;i<3;++i)
+        button({x+i*(third+6),top,third,30},std::array{"Operation","Crew orders","Team locker"}[i],Command::PlanTab,i,page==i,true);
+    float y=top+(storageOnly ? 0 : 43);
+    const bool boss=p.leader<0;
+    const auto& m=p.members[id];
+    if(page==0) {
+        illustratedCard({x,y,w,93},ink(0xe9d8ab));
+        point(x+15,y+12,4,reddish);point(x+w-15,y+12,4,reddish);
+        label(x+15,y+36,p.kind==0 ? "Get beyond the wall" : p.kind==1 ? "Bring stock back to the wing" : "Recover the treasury purse",23,dark,2);
+        label(x+15,y+61,"Leader / "+(boss ? std::string("Eli") : name(p.leader))+"     Reinforcements / "+std::to_string(g.field().enabled ? g.field().heat : p.runs),14,evergreen,1);
+        label(x+15,y+80,boss && roster.size()==1 ? "Solo / Invite residents through conversation for a group bid" : "Eli's assignment / "+std::string(roles[p.members[eliSlot].role]),12,faded);
+        if(w>560) {
+            const float ox=x+w-118,oy=y+19;
+            polygon({{ox+3,oy+3},{ox+96,oy-2},{ox+100,oy+59},{ox+4,oy+62}},ink(0x958566));
+            polygon({{ox,oy},{ox+94,oy-4},{ox+96,oy+56},{ox+2,oy+60}},ink(0xffeac1));
+            for(int i=0;i<5;++i) rule(ox+6,oy+9+i*10,83,ink(0xcabea4,.65f));
+            for(int i=0;i<10;++i) point(ox+9+i*6,oy+40-6*std::sin(i*.72f),1.6f,reddish);
+            if(p.kind==2) {
+                round({ox+56,oy+10,31,28},5,evergreen);point(ox+72,oy+24,8,paper);point(ox+72,oy+24,4,evergreen);
+            } else if(p.kind==1) {
+                rect({ox+54,oy+15,33,22},evergreen);for(int i=0;i<5;++i) round({ox+51+i*8,oy+10,8,10},2,i%2 ? paper : reddish);
+                rect({ox+59,oy+23,13,10},paper);
+            } else {
+                rect({ox+60,oy+9,20,29},evergreen);rect({ox+63,oy+12,14,26},paper);point(ox+74,oy+25,2,evergreen);
+            }
+            point(ox+47,oy-1,4,reddish);
+        }
+        y+=108;
+        for(int i=0;i<3;++i) send({x+i*(third+6),y,third,29},planTargets[i],PlanAction::Target,eliSlot,i,boss,p.kind==i);
+        y+=37;
+        for(int i=0;i<3;++i) send({x+i*(third+6),y,third,29},escapeNames[i],PlanAction::Method,eliSlot,i,boss,p.method==i);
+        y+=39;
+        if(p.kind==2) {
+            send({x,y,half,29},"Blue office seal",PlanAction::Entry,eliSlot,0,boss,!p.loud);
+            send({x+half+8,y,half,29},"Alarm tile / loud entry",PlanAction::Entry,eliSlot,1,boss,p.loud);
+            y+=36;
+        }
+        if(g.field().enabled) {
+            if(g.field().payout) button({x,y,half,30},"Divide pending haul",Command::FieldOpen,3*64);
+            else if(g.surveyBarrier().empty()) button({x,y,half,30},"Explore the grounds",Command::FieldDo,fieldCode(FieldAction::Survey));
+            button({x+half+8,y,half,30},"Field notebook",Command::FieldOpen,4*64);
+            y+=37;
+        }
+        auto why=g.escapeBarrier();if(why.empty()) why=g.planBarrier();
+        if(why.empty()) button({x,y,w,36},"Launch "+std::string(planTargets[p.kind]),Command::PlanLaunch,0,false,true,true);
+        else for(const auto& line:wrap(why,14,w)) {label(x,y+17,line,14,reddish,1);y+=18;}
+    } else {
+        illustratedCard({x,y,w,52},ink(0xd1dfc8));
+        button({x+8,y+10,40,29},"<",Command::PlanPerson,(pos+int(roster.size())-1)%roster.size(),false,true);
+        label(x+61,y+32,name(id)+(id==p.leader || (id==eliSlot && boss) ? "  /  Leader" : "  /  Crew"),18,dark,2);
+        button({x+w-48,y+10,40,29},">",Command::PlanPerson,(pos+1)%roster.size(),false,true);
+        y+=66;
+        if(page==1) {
+            if(g.field().enabled) {
+                button({x,y,w,28},id==eliSlot ? "Attendance and promised shares" : (g.field().members[id].briefed==g.field().revision ? "Briefed" : "Needs briefing")+std::string(" / Attendance and shares"),
+                       Command::FieldOpen,4*64+id);
+                y+=35;
+            }
+            label(x,y+15,"Assignment / "+std::string(roles[m.role]),15,evergreen,1);y+=26;
+            for(int i=0;i<int(roles.size());++i) send({x+(i%3)*(third+6),y+(i/3)*34.f,third,29},roles[i],PlanAction::Duty,id,i,boss && id!=eliSlot,m.role==i);
+            y+=86;
+            std::string report=m.update.empty() ? (id==eliSlot ? "Eli controls the amber figure. Invite residents through conversation to give them assignments here." : "Waiting for instructions.") : m.update;
+            for(auto& line:wrap(report,15,w,3)) {label(x,y,line,15,dark,3);y+=20;}
+            y+=10;
+            std::string kit;for(int i=0;i<kitCount;++i) if(m.kit[i]) kit+=(kit.empty() ? "" : ", ")+std::string(kitNames[i])+" x"+std::to_string(m.kit[i]);
+            for(auto& line:wrap("Assigned kit / "+(kit.empty() ? "Nothing issued" : kit),13,w)) {label(x,y,line,13,faded);y+=17;}
+        } else {
+            if(g.field().enabled) {
+                if(g.field().ledgerOpen) {
+                    float col=(2*third-6)/4;
+                    for(int i=0;i<4;++i) button({x+i*(col+4),y,col,28},std::array{"Store 1","Store 5","Take 1","Take 5"}[i],
+                        Command::FieldDo,fieldCode(i<2 ? FieldAction::CashIn : FieldAction::CashOut,eliSlot,i%2 ? 5 : 1));
+                } else if(g.field().visitDay!=g.calendarDay()) button({x,y,2*third+6,28},"Open today's transfer ledger",Command::FieldDo,fieldCode(FieldAction::Ledger,eliSlot,1));
+                else label(x,y+19,"Today's ledger is signed",14,faded);
+                label(x+2*third+15,y+18,"Fund / "+std::to_string(g.field().fund)+" cr",14,evergreen,1);y+=35;
+                button({x,y,w,26},"Manage field finds",Command::FieldOpen,5*64);y+=34;
+            }
+            button({x,y,43,29},"<",Command::PlanKit,(k+kitCount-1)%kitCount,false,true);
+            label(x+56,y+21,kitNames[k],18,dark,2);
+            button({x+w-43,y,43,29},">",Command::PlanKit,(k+1)%kitCount,false,true);
+            y+=44;
+            label(x,y,"Eli carries "+std::to_string(g.carriedKit(k))+"     Shared "+std::to_string(p.shared[k])+"     Assigned to "+name(id)+" "+std::to_string(m.kit[k]),14,dark,1);
+            y+=15;
+            send({x,y,half,30},"Deposit one",PlanAction::Deposit,id,k,g.carriedKit(k)>0);
+            send({x+half+8,y,half,30},boss ? "Withdraw one" : "Ask leader for one",PlanAction::Request,id,k,p.shared[k]>0);
+            y+=37;
+            send({x,y,half,30},"Issue to "+name(id),PlanAction::Assign,id,k,boss && p.shared[k]>0);
+            send({x+half+8,y,half,30},"Return assigned kit",PlanAction::Return,id,k,boss && m.kit[k]>0);
+            y+=37;
+            if(!boss) send({x,y,w,29},"Risk taking one without approval",PlanAction::Take,id,k,p.shared[k]>0);
+            if(boss && id!=eliSlot) send({x,y,w,29},"Ask for "+std::string(kitNames[k]),PlanAction::Commission,id,k);
+        }
+    }
+    float base=b.y+b.h-62;
+    rule(x,base-10,w,outline);
+    const std::string note=p.notice.empty() ? "Fog lifts around the crew. Explored rooms stay on the map. Guards are visible only in sight." : p.notice;
+    for(auto& line:wrap(note,13,w,3)) {label(x,base+8,line,13,dark,3);base+=16;}
+}
+
+void Interface::fieldPanel(const Game& g,const Screen& ui,Rect b) {
+    using F=FieldAction;
+    const auto& f=g.field();const auto& p=g.plan();
+    const float x=b.x+22,w=b.w-44,half=(w-8)/2;
+    float y=b.y+76;
+    const auto roster=g.teamRoster();
+    auto name=[&](int id){return id==teamSlot ? std::string("Team locker") : id==eliSlot ? std::string("Eli") : g.personName(id);};
+    auto caption=[&](std::string text,Ink color=dark) {for(const auto& line:wrap(text,14,w-6)) {label(x+3,y+14,line,14,color);y+=18;}y+=4;};
+    auto row=[&](std::string title,FieldAction action,int id,int item=0,bool enabled=true) {
+        if(enabled) button({x,y,w,29},title,Command::FieldDo,fieldCode(action,id,item),false,true);
+        else label(x+5,y+19,title,13,faded,1);
+        y+=34;
+    };
+    auto select=[&](int pos,int count,std::string title,Command cmd) {
+        illustratedCard({x,y,w,39},ink(0xe8d7b3));
+        if(count>1) {button({x+4,y+4,37,29},"<",cmd,(pos+count-1)%count);button({x+w-41,y+4,37,29},">",cmd,(pos+1)%count);}
+        label(x+48,y+25,title,16,dark,1);y+=47;
+    };
+    auto pair=[&](std::string a,F left,int id,int av,std::string z,F right,int zv) {
+        button({x,y,half,28},a,Command::FieldDo,fieldCode(left,id,av));
+        button({x+half+8,y,half,28},z,Command::FieldDo,fieldCode(right,id,zv));y+=33;
+    };
+    const int actor=ui.fieldActor;
+    if(ui.fieldPage==0) {
+        const float top=y;
+        illustratedCard({x,y,w,113},ink(0xb4cbc0));
+        std::vector<int> seats{eliSlot};seats.insert(seats.end(),f.present.begin(),f.present.end());
+        const int idx=ui.fieldIndex%int(seats.size()),focus=seats[idx];
+        const int first=idx/5*5;
+        for(int n=first;n<std::min(first+5,int(seats.size()));++n) {
+            const int shown=std::min(5,int(seats.size())-first);
+            const float seatSpan=std::min(106.f,w/(shown+1));
+            float left=x+w*.5f+(n-first-(shown-1)*.5f)*seatSpan;
+            const float arrival=ui.reduced ? 1 : smooth(std::clamp(std::chrono::duration<float>(std::chrono::steady_clock::now()-panelAt_).count()/.42f,0.f,1.f));
+            left+=(1-arrival)*(n%2 ? -22.f : 22.f);
+            float settle=ui.reduced ? 0 : 6*std::sin(uiSeconds_*2+n)*.35f;
+            portrait(left,top+91+settle,.47f,seats[n]==eliSlot ? -1 : seats[n],false,ui.reduced,&g);
+            label(left-18,top+106,name(seats[n]),11,dark,1);
+        }
+        y+=123;
+        select(idx,int(seats.size()),name(focus)+(focus==eliSlot ? " / Chair" : " / At the table"),Command::FieldIndex);
+        caption(std::to_string(f.present.size())+" of "+std::to_string(roster.size()-1)+" teammates answered. "+(f.surveyDraft ? "Survey" : planTargets[p.kind])+" / "+escapeNames[p.method]+".",evergreen);
+        if(!f.present.empty()) row("Read out the operation, duties and shares",F::Brief,eliSlot);
+        button({x,y,half,29},"Review attendance and cuts",Command::FieldOpen,4*64+focus);
+        if(focus!=eliSlot) button({x+half+8,y,half,29},"Speak to "+name(focus),Command::FieldOpen,64+focus);
+        y+=37;caption(focus!=eliSlot && !p.members[focus].update.empty() ? p.members[focus].update : f.said);
+    } else if(ui.fieldPage==1) {
+        const bool officer=g.isWarden(actor);
+        illustratedCard({x,y,w,77},ink(officer ? 0xb5c5bc : 0xe4c89f));
+        portrait(x+49,y+62,.36f,actor,false,ui.reduced,&g);
+        label(x+93,y+34,g.personName(actor),23,dark,2);
+        label(x+94,y+57,officer ? "Duty desk" : "Crew conversation",13,evergreen,1);y+=89;
+        pair("Ask about a room check",F::Ask,actor,0,"Ask about patrol colours",F::Ask,1);
+        pair("Offer 3 cr / room check",F::Ask,actor,2,"Offer 3 cr / patrol colours",F::Ask,3);
+        if(!officer) {
+            row("Ask about their own room check",F::Ask,actor,4);
+            row("Swap news and brief them",F::Brief,actor);
+            if(p.leader<0) row("Dismiss from the crew",F::Dismiss,actor);
+        }
+        if(f.meeting) {button({x,y,w,28},"Back to the group",Command::FieldOpen,0);y+=34;}
+        caption(ui.fieldReply.empty() ? "They wait to hear what you want to ask." : ui.fieldReply);
+    } else if(ui.fieldPage==2) {
+        auto options=g.giftOptions(actor);
+        if(options.empty()) caption("Eli has no spare gifts here.");
+        else {
+            int idx=ui.fieldIndex%int(options.size()),item=options[idx],ng=int(Goods::Count);
+            select(idx,int(options.size()),g.personName(actor)+" / gift "+std::to_string(idx+1)+" of "+std::to_string(options.size()),Command::FieldIndex);
+            illustratedCard({x,y,w,84},ink(0xe8d6b8));
+            if(item>=ng && item<ng+garmentCount) inventoryIcon({x+12,y+12,62,60},2,item-ng);
+            else icon(x+21,y+22,38,evergreen,item%6);
+            for(const auto& line:wrap(g.giftLabel(item),15,w-99)) {label(x+91,y+33,line,15,dark,1);y+=17;}
+            y+=81;row("Offer this gift",F::Gift,actor,item);
+        }
+        if(!ui.fieldReply.empty()) caption(ui.fieldReply);
+    } else if(ui.fieldPage==3) {
+        std::vector<int> contents,recipients{teamSlot,eliSlot};
+        for(int n=0;n<=cashFind;++n) if(f.haul[n]) contents.push_back(n);
+        for(int n=0;n<inmateCount;++n) if(f.members[n].tripGeneration) recipients.push_back(n);
+        if(contents.empty()) {caption("The satchel is empty.");return;}
+        int index=ui.fieldIndex%int(contents.size()),item=contents[index],ri=ui.fieldRecipient%int(recipients.size()),who=recipients[ri];
+        select(index,int(contents.size()),std::string(findNames[item])+" / "+std::to_string(f.haul[item])+" remaining",Command::FieldIndex);
+        select(ri,int(recipients.size()),"To "+name(who),Command::FieldRecipient);
+        int weight=who==teamSlot ? f.reserveWeight : f.members[who].weight;
+        caption("Promised to "+name(who)+" / "+std::to_string(weight)+" of "+std::to_string(g.shareWeight())+" shares.",evergreen);
+        row("Give one to "+name(who),F::Pay,who,item);
+        row("Divide everything remaining by the promised shares",F::Honor,eliSlot);
+    } else if(ui.fieldPage==4) {
+        int base=int(std::find(roster.begin(),roster.end(),actor)-roster.begin());
+        int pos=(std::min(base,int(roster.size())-1)+ui.fieldIndex)%int(roster.size()),id=roster[pos];
+        const auto& m=f.members[id];const auto& map=f.maps[0];
+        illustratedCard({x,y,w,72},ink(0xe4cf9f));
+        if(!map.chart.empty()) {
+            float scale=std::min(122.f/map.width,60.f/map.height);
+            for(int n=0;n<int(map.floor.size());++n) if(map.chart[n] && map.floor[n]!='#')
+                rect({x+10+n%map.width*scale,y+7+n/map.width*scale,scale,scale},map.pins[n] ? reddish : evergreen);
+        } else icon(x+35,y+17,39,evergreen,0);
+        label(x+149,y+29,"Grounds / field notes",20,dark,2);
+        label(x+149,y+52,std::to_string(std::ranges::count(map.pins,1))+" pins / revision "+std::to_string(f.revision),13,evergreen);
+        y+=81;
+        std::string missing;for(int member:roster) if(member!=eliSlot && f.members[member].briefed!=f.revision)
+            missing+=(missing.empty() ? "" : ", ")+name(member);
+        if(!missing.empty()) caption("Still to brief / "+missing,reddish);
+        select(ui.fieldIndex%int(roster.size()),int(roster.size()),name(id)+" / "+(id==eliSlot ? "Planner" : m.briefed==f.revision ? "Briefed" : "Needs briefing"),Command::FieldIndex);
+        if(p.leader<0) {
+            pair(f.surveyDraft ? "Survey (selected)" : "Plan a survey",F::Agenda,eliSlot,1,f.surveyDraft ? "Plan a final operation" : "Final (selected)",F::Agenda,0);
+            if(id!=eliSlot) row(m.invited ? "Attending / Switch to staying behind" : "Staying behind / Invite along",F::Attend,id,!m.invited);
+            pair("Fewer shares / "+std::to_string(m.weight),F::Cut,id,std::max(0,m.weight-1),"More shares / "+std::to_string(m.weight),F::Cut,std::min(9,m.weight+1));
+            pair("Less to locker / "+std::to_string(f.reserveWeight),F::ReserveCut,eliSlot,std::max(0,f.reserveWeight-1),"More to locker / "+std::to_string(f.reserveWeight),F::ReserveCut,std::min(9,f.reserveWeight+1));
+            if(id!=eliSlot) pair("Request check information",F::Dispatch,id,0,"Request patrol information",F::Dispatch,1);
+        } else caption("Leader / "+name(p.leader)+". "+name(id)+" has "+std::to_string(m.weight)+" shares.");
+        if(f.meeting) {button({x,y,w,28},"Back to group conversation",Command::FieldOpen,0);y+=33;}
+        if(!f.report.empty()) caption(f.report,evergreen);
+        else caption(id!=eliSlot && m.errand>=0 ? "Information requested. Brief them in person so they can start." : "A pin keeps the ground you have seen. Speak to each teammate after changing the draft.",faded);
+    } else {
+        const int k=ui.fieldIndex%(cashFind-4);
+        select(k,cashFind-4,findNames[k+4],Command::FieldIndex);
+        caption(std::array{"A loose brass button with a star pressed into it.","Four chalk stubs wrapped in old newsprint.","A postcard from a seaside town. The back is blank.","A pocket guide to the night sky.","A bright patch for a worn cuff.","A single hand-carved chess piece.","A paper star folded from a tram ticket.","A well-thumbed collection of riddles."}[k]);
+        caption("Eli carries "+std::to_string(f.collectibles[k])+" / In the team locker "+std::to_string(f.reserve[k]),evergreen);
+        row("Use one",F::Use,eliSlot,k,f.collectibles[k]>0);
+        if(f.ledgerOpen) pair("Deposit one",F::CollectibleIn,eliSlot,k,"Request one",F::CollectibleOut,k);
+        caption("You can also offer these to someone in person.",faded);
+    }
+}
+
+void Interface::arcadePanel(const Game& g,const Screen& ui,Rect r) {
+    const auto& e=g.encounters();
+    const float pad=22;
+    rect(r,ink(0x252e39,.97f));
+    if(e.duel>=0) {
+        const float w=std::min(668.f,r.w-54),h=std::min(480.f,r.h-24);
+        Rect b{r.x+(r.w-w)*.5f,r.y+(r.h-h)*.5f,w,h};
+        illustratedCard(b,paper,16);
+        const bool livePatrol=e.maze && g.field().clock.enabled;
+        label(b.x+pad,b.y+40,livePatrol ? "Patrol encounter" : "Round "+std::to_string(e.round+1),28,dark,2);
+        if(livePatrol) {
+            const float track=w*.38f;
+            const auto remaining=std::clamp(float(g.field().clock.opponentAt-g.tick())/48.f,0.f,1.f);
+            round({b.x+pad,b.y+51,track,5},2,outline);
+            round({b.x+pad,b.y+51,track*(1-remaining),5},2,reddish);
+            label(b.x+pad,b.y+73,"Next patrol move",12,faded,1);
+        }
+        label(b.x+w*.58f,b.y+39,g.personName(e.duel),17,evergreen,1);
+        if(shownRound_!=e.round) {shownRound_=e.round;roundTime_=uiSeconds_;}
+        const float beat=ui.reduced || !e.round ? 0.f : std::sin(pi*std::clamp((uiSeconds_-roundTime_)/.38f,0.f,1.f));
+        const float ground=b.y+180;
+        portrait(b.x+w*.29f+beat*18,ground-5*beat,.70f,-1,false,ui.reduced);
+        portrait(b.x+w*.71f+beat*9,ground,.70f,e.duel,true,ui.reduced,&g);
+        rule(b.x+pad,ground+8,w-pad*2,outline);
+        label(b.x+w*.58f,ground+30,e.rivalHP<5 ? "Opponent is faltering" : e.rivalHP<10 ? "Opponent is winded" : "Opponent is steady",14,evergreen,1);
+        label(b.x+pad,ground+30,g.health()>6100 ? "Eli is steady" : g.health()>2800 ? "Eli is hurting" : "Eli can barely stand",14,reddish,1);
+        float y=ground+54;
+        for(auto& line:wrap(e.line,14,w-2*pad)) {label(b.x+pad,y,line,14,dark);y+=17;}
+        y+=6;
+        int slot=0;
+        auto move=[&](std::string title,int n) {
+            float col=(w-2*pad-10)/3;
+            button({b.x+pad+(slot%3)*(col+5),y+34*(slot/3),col,30},title,Command::Encounter,encounterCode(EncounterAction::Round,n),false,true);
+            ++slot;
+        };
+        move("Strike",0);move("Brace",1);if(e.strength>=6) move("Combination",2);
+        if(e.strength>=12) move("Counter",9);
+        if(e.strength>=20) move("Guarded strike",10);
+        for(int i=0;i<5;++i) if(g.combatGear(i) && (i<3 || g.combatGear(5)))
+            move(std::string(arenaGear[i].name)+(i>=3 ? " ("+std::to_string(g.combatGear(5))+")" : ""),i+4);
+        move(e.maze ? "Surrender" : "Step away",3);
+        return;
+    }
+    const int mw=g.mapWidth(),mh=g.mapHeight();const auto& plan=g.plan();
+    const auto& book=g.field();const bool local=book.enabled && !ui.mapWide;
+    const int cols=local ? std::min(25,mw) : mw,rows=local ? std::min(19,mh) : mh;
+    const int left=std::clamp(e.cell%mw-cols/2,0,mw-cols),top=std::clamp(e.cell/mw-rows/2,0,mh-rows);
+    auto inFrame=[&](int cell){return cell%mw>=left && cell%mw<left+cols && cell/mw>=top && cell/mw<top+rows;};
+    const float side=std::min({(r.w-290.f)/cols,(r.h-110.f)/rows,43.f});
+    const float ox=r.x+pad,oy=r.y+74,rail=ox+side*cols+22,width=r.x+r.w-rail-pad;
+    label(ox,r.y+45,book.survey ? (plan.kind==0 ? "Grounds survey" : plan.kind==1 ? "Shop gallery survey" : "Vault gallery survey") : plan.live ? planTargets[plan.kind] : "The night circuit",31,pale,2);
+    label(rail,r.y+45,escapeNames[g.escapeRoute()],20,gold,1);
+    illustratedCard({ox-5,oy-5,side*cols+10,side*rows+10},ink(0xd4b487),7);
+    for(int cell=0;cell<mw*mh;++cell) {
+        if(!inFrame(cell)) continue;
+        char tile=g.mazeTile(cell);
+        if(book.enabled && !plan.visible[cell]) tile=book.maps[plan.kind].floor[cell];
+        Rect box{ox+(cell%mw-left)*side,oy+(cell/mw-top)*side,side,side};
+        if(plan.live && !plan.seen[cell]) {rect(box,ink(0x202933));continue;}
+        const float x=box.x+side/2,y=box.y+side/2;
+        if(tile=='#') {
+            const unsigned sectorColor=std::array{0x596f74,0x6b687d,0x6a765e,0x786b5d}[(cell%mw>=mw/2)+2*(cell/mw>=mh/2)];
+            round({box.x+.7f,box.y+1,side-1.4f,side-1.3f},std::min(4.f,side*.20f),ink(book.enabled ? sectorColor : 0x526d74));
+            rule(box.x+4,box.y+3,side-8,ink(0x91a9a0,.65f));continue;
+        }
+        rect(box,(cell+cell/mw)%2 ? ink(0x343e4a) : ink(0x384350));
+        if(book.enabled && side>14 && (cell*13+cell/mw)%11==0) {
+            rule(box.x+side*.12f,box.y+side*.82f,side*.19f,ink(0x647078,.55f));
+            point(box.x+side*.73f,box.y+side*.24f,1,ink(0x859089,.55f));
+        }
+        if(book.enabled && cell==mw+1) {
+            round({x-side*.28f,y-side*.34f,side*.56f,side*.68f},3,ink(0x81bea9));rect({x-side*.14f,y-side*.15f,side*.28f,side*.49f},dark);
+        } else if(book.enabled && tile>='a' && tile<='a'+cashFind && !book.maps[plan.kind].spent[cell]) {
+            float lift=ui.reduced ? 0 : side*.04f*std::sin(uiSeconds_*2.7f+cell);
+            polygon({{x,y-side*.25f+lift},{x+side*.25f,y+lift},{x,y+side*.22f+lift},{x-side*.25f,y+lift}},ink(0xe6b778));
+            point(x,y+lift,side*.07f,pale);
+        } else if(book.enabled && (tile=='B' || tile=='P' || tile=='L')) {
+            round({x-side*.32f,y-side*.23f,side*.64f,side*.46f},3,ink(0x81aeb0));label(x-side*.13f,y+side*.12f,std::string(1,tile),std::min(14.f,side*.5f),dark,1);
+        } else if(tile>='1' && tile<='3' && !(e.seals&(1<<(tile-'1')))) {
+            point(x,y,side*.29f,ink(0x292d38));point(x,y,side*.23f,gold);label(x-4,y+4,std::string(1,tile),12,dark,1);
+        } else if(tile=='X' || tile=='~' || tile=='C' || tile=='!' || tile=='@' || tile=='%' || tile=='$') {
+            if(tile=='X') {
+                round({x-side*.28f,y-side*.35f,side*.56f,side*.72f},3,e.seals==7 ? ink(0xb6dc8f) : ink(0x89b39f));
+                label(x-5,y+5,"X",15,dark,1);
+            } else if(tile=='C') {
+                round({x-side*.27f,y-side*.19f,side*.40f,side*.26f},2,ink(0xafc2bb));
+                polygon({{x+side*.10f,y-side*.08f},{x+side*.29f,y-side*.22f},{x+side*.29f,y+side*.10f}},gold);
+                rect({x-side*.09f,y+side*.06f,side*.08f,side*.17f},pale);
+                point(x-side*.16f,y-side*.09f,2,ink(0xdf795b));
+            } else if(tile=='~') {
+                for(int j=0;j<3;++j) {
+                    float left=x-side*.34f+side*.23f*j;
+                    polygon({{left,y+side*.19f},{left+side*.10f,y-side*.22f},{left+side*.19f,y+side*.19f}},ink(0xd89478));
+                }
+            } else {
+                point(x,y,side*.26f,e.turn%3==0 ? muted : ink(0xe38568));
+                label(x-3,y+4,std::string(1,tile),std::min(14.f,side*.65f),dark,1);
+            }
+        }
+    }
+    if(plan.live) for(int cell=0;cell<mw*mh;++cell) if(inFrame(cell) && plan.seen[cell] && !plan.visible[cell] && (!book.enabled || !book.maps[plan.kind].chart[cell]))
+        rect({ox+(cell%mw-left)*side,oy+(cell/mw-top)*side,side,side},ink(0x171e29,.60f));
+    if(book.enabled) for(int cell=0;cell<mw*mh;++cell) if(inFrame(cell) && book.maps[plan.kind].pins[cell])
+        point(ox+(cell%mw-left+.78f)*side,oy+(cell/mw-top+.21f)*side,std::max(2.f,side*.1f),ink(0xf08669));
+    std::array<int,guardCount+1> positions{};positions[0]=e.cell;
+    for(int i=0;i<guardCount;++i) positions[i+1]=e.guards[i].cell;
+    if(boardTurn_!=e.turn || boardRoute_!=g.escapeRoute() || newPawns_!=positions) {
+        oldPawns_=boardRoute_==g.escapeRoute() && boardTurn_==e.turn-1 ? newPawns_ : positions;
+        newPawns_=positions;boardTurn_=e.turn;boardRoute_=g.escapeRoute();boardTime_=uiSeconds_;
+    }
+    const float blend=ui.reduced ? 1 : smooth((uiSeconds_-boardTime_)/.13f);
+    auto pawn=[&](int i,Ink coat,bool guard) {
+        const int a=oldPawns_[i],z=newPawns_[i];
+        if(!inFrame(z)) return;
+        float x=ox+(mix(inFrame(a) ? a%mw : z%mw,z%mw,blend)-left+.5f)*side,y=oy+(mix(inFrame(a) ? a/mw : z/mw,z/mw,blend)-top+.5f)*side;
+        point(x,y+2,side*.36f,ink(0x20252b));
+        point(x,y,side*.31f,coat);point(x-side*.10f,y-1,side*.039f,dark);point(x+side*.1f,y-1,side*.039f,dark);
+        if(guard) round({x-side*.32f,y-side*.25f,side*.64f,side*.12f},2,ink(0x273d51));
+    };
+    if(plan.live) {
+        for(int id=0;id<inmateCount;++id) {
+            const auto& member=plan.members[id];if(member.cell<0 || member.state || !inFrame(member.cell) || !plan.visible[member.cell]) continue;
+            point(ox+(member.cell%mw-left+.46f)*side,oy+(member.cell/mw-top+.55f)*side,side*.26f,ink(0x91d2b0));
+        }
+    } else if(g.escapeRoute()==1) for(int i=std::min(3,g.crewCount())-1;i>=0;--i) {
+        int cell=e.trail[i];point(ox+(cell%mw+.5f)*side,oy+(cell/mw+.56f)*side,side*.22f,ink(0x92c7a6));
+    }
+    for(int i=0;i<guardCount;++i) if(e.guards[i].actor>=0 && !e.guards[i].waiting && (!plan.live || plan.visible[e.guards[i].cell])) pawn(i+1,e.guards[i].alert ? ink(0xe58368) : ink(0x9ab5c2),true);
+    pawn(0,ink(0xf2c37d),false);
+    float y=oy+19;
+    auto lineOf=[&](std::string words,float size,Ink c){for(auto& line:wrap(words,size,width,1)){label(rail,y,line,size,c,1);y+=size+5;}y+=6;};
+    if(book.survey) {
+        int carried=0,ready=1,crew=1;for(int n:book.haul) carried+=n;
+        for(int id=0;id<inmateCount;++id) if(plan.members[id].cell>=0) {++crew;if(!plan.members[id].state && plan.members[id].cell==mw+1) ++ready;}
+        lineOf("Satchel "+std::to_string(carried)+"    Shields "+std::to_string(e.shields),15,gold);
+        if(e.cell==mw+1 && crew>1) lineOf(std::to_string(ready)+" of "+std::to_string(crew)+" at the arch",13,pale);
+    } else lineOf("Seals "+std::to_string(std::popcount(unsigned(e.seals)))+" / 3     Shields "+std::to_string(e.shields),15,gold);
+    if(book.enabled) lineOf(std::string(std::array{"Lantern","Mosaic","Bell","Orchard"}[(e.cell%mw>=mw/2)+2*(e.cell/mw>=mh/2)])+" wing / "+(book.noticed ? "Alarm raised" : "No alarm"),14,book.noticed ? ink(0xef947c) : gold);
+    lineOf(e.line,14,pale);
+    if(plan.live) lineOf(plan.kind==1 ? "@   Stock bell     %   Shutter" : plan.kind==2 ? "$   Audit bell     %   Shutter" : "Green figures are your crew.",12,gold);
+    if(book.enabled) lineOf("Diamond / find     Arch / return",12,muted);
+    else lineOf("Cameras alert patrols. Wire and active pulse gates cost a shield or health.",13,muted);
+    if(!book.survey) lineOf("X   Exit     Red cap   Alert officer",12,muted);
+    lineOf(book.clock.enabled ? "Hold WASD or arrows. Click an arrow to keep walking. Space stops." : "Arrows or WASD to move. Space to wait.",13,pale);
+    if(book.clock.enabled) lineOf(g.lawfulSurvey() ? "Visitor hours / signed in. Traps off. Taking stock breaks the pass." :
+        g.visitorHours(plan.kind) ? "Restricted operation / gallery traps off." : "Restricted hours / patrols active.",12,gold);
+    int pos=0;
+    for(auto title:{"Up","Right","Down","Left","Wait"}) {
+        const float col=(width-8)/3;
+        button({rail+(pos%3)*(col+4),y+35*(pos/3),col,31},title,Command::Encounter,encounterCode(EncounterAction::Move,pos));
+        ++pos;
+    }
+    if(book.enabled) {
+        button({rail,y+73,width*.51f-3,28},"Mark chart",Command::FieldDo,fieldCode(FieldAction::Mark));
+        button({rail+width*.51f+3,y+73,width*.49f-3,28},ui.mapWide ? "Close view" : "Full chart",Command::FieldZoom,0);
+        y+=34;
+        if(book.clock.enabled && book.survey) {
+            char item=g.mazeTile(e.cell);
+            if(item>='a' && item<='a'+cashFind && g.lawfulSurvey()) {button({rail,y+75,width,26},"Take marked stock (offence)",Command::FieldDo,fieldCode(FieldAction::Gather));y+=30;}
+            bool near=std::ranges::any_of(e.guards,[&](const auto& guard){return guard.actor>=0 && !guard.waiting && std::abs(guard.cell%mw-e.cell%mw)+std::abs(guard.cell/mw-e.cell/mw)<=1;});
+            if(near) {button({rail,y+75,width,26},"Confront patrol (reported)",Command::FieldDo,fieldCode(FieldAction::Challenge));y+=30;}
+        }
+        if(book.survey && e.cell==mw+1) {button({rail,y+77,width,29},"Return with satchel",Command::FieldDo,fieldCode(FieldAction::ComeHome));y+=33;}
+    }
+    if(plan.live && !book.survey && e.seals==7 && e.cell==plan.exit)
+        button({rail,y+116,width,32},"Leave with those at exit",Command::PlanOrder,planCode(PlanAction::Extract));
+    button({rail,y+79,width,32},g.lawfulSurvey() ? "Sign out of the gallery" : book.enabled ? "Surrender" : "Call off the attempt",Command::Encounter,encounterCode(EncounterAction::Withdraw));
+}
+
 void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
     const float x=b.x+23,w=b.w-46,y=b.y;
     const auto roster=g.scenePeople();
@@ -722,7 +1142,77 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
     constexpr std::array sections{"Talk","Information","Trade","Private meeting"};
     for(int i=0;(ui.legacyControls || !g.operations()) && i<4;++i)
         button({x+i*(col+gap),tabs,col,28},sections[i],Command::PeopleTab,i,ui.peopleTab==i,true);
-    if(!ui.legacyControls && g.operations()) label(x,tabs+22,g.personName(actor),18,evergreen,1);
+    const bool illustrated=g.operations() && !ui.legacyControls;
+    if(illustrated) {
+        if(ui.peopleTab!=4) button({x,tabs,104,27},"< Topics",Command::PeopleTab,4,false,true);
+        label(x+(ui.peopleTab==4 ? 0 : 117),tabs+21,g.personName(actor),19,evergreen,2);
+        if(ui.peopleTab==4 || ui.peopleTab==5 || ui.peopleTab==6 || ui.peopleTab==7) {
+            const float stageHeight=std::min(216.f,b.h-220);
+            Rect stage{x,start,w*.43f,stageHeight};
+            illustratedCard(stage,ink(g.isWarden(actor) ? 0xb3c5c5 : 0xdab888),10);
+            const float floor=stage.y+stage.h*.76f;
+            round({stage.x+14,stage.y+13,stage.w*.45f,stage.h*.39f},5,ink(0x536a71));
+            rect({stage.x+18,stage.y+17,stage.w*.45f-8,stage.h*.39f-8},ink(0xb3c8bd));
+            for(int n=1;n<4;++n) rect({stage.x+14+n*stage.w*.11f,stage.y+16,3,stage.h*.39f-7},ink(0x626d69));
+            rect({stage.x+3,floor,stage.w-6,stage.h*.23f-2},ink(0xad9477));
+            rule(stage.x+4,floor,stage.w-8,ink(0x766758));
+            const auto first=vertices_->size();
+            portrait(stage.x+stage.w*.52f,stage.y+stageHeight*1.59f,stageHeight/115,actor,true,ui.reduced,&g);
+            for(auto i=first;i<vertices_->size();++i) (*vertices_)[i].y=std::min((*vertices_)[i].y,(stage.y+stage.h-3)*scale_);
+            const float cx=x+stage.w+14,cw=w-stage.w-14;
+            int row=0;
+            auto choice=[&](std::string words,Command command,int arg) {
+                button({cx,start+row*33.f,cw,29},words,command,arg,false,true);++row;
+            };
+            if(ui.peopleTab==4) {
+                if(g.socialLife().enabled) choice("Got a minute to chat?",Command::SocialChoice,Game::socialCode(actor,Game::SocialMove::Open));
+                const auto greeting=g.invitation().actor==actor ? "About your invitation..." :
+                    g.question().actor==actor ? "About your question..." :
+                    g.publicPlace()==PublicPlace::Common && !g.isWarden(actor) ? "Talk or play ball" : "How are you holding up?";
+                const auto plan=g.proposesEscape(actor) ? "Tell me about your plan." :
+                    g.isWarden(actor) ? "Ask about operations" : "Have you thought about getting out?";
+                for(auto [title,n]:{std::pair{greeting,0},{"Can I ask you something?",1},{"Let's make a deal.",2},
+                    {g.inCorner() ? "About this meeting..." : "Can we talk somewhere private?",3},{plan,5}})
+                    choice(title,Command::PeopleTab,n);
+                choice("Start a confrontation",Command::Encounter,encounterCode(EncounterAction::Fight,actor));
+            } else if(ui.peopleTab==7) {
+                using Move=Game::SocialMove;using Stage=Game::ChatStage;const auto& life=g.socialLife();
+                auto speak=[&](std::string words,Move move,int topic=0){choice(words,Command::SocialChoice,Game::socialCode(actor,move,topic));};
+                if(life.stage==Stage::Choosing || life.stage==Stage::Answered) {
+                    for(int n=0;n<int(Game::smallTopics.size());++n)
+                        button({cx+(n%2)*(cw+4)/2,start+(n/2)*32.f,(cw-4)/2,28},Game::smallTopics[n],Command::SocialChoice,Game::socialCode(actor,Move::Topic,n),false,true);
+                    row=4;
+                } else if(life.stage==Stage::Talking) {
+                    constexpr std::array listen{"That sounds like a good memory.","I like hearing what people listen to.","I get why that stuck with you.","That sounds like a long shift.","I've noticed that light too.","Thanks for telling me about them.","I like that way of reading it.","I can picture that street."};
+                    constexpr std::array ask{"What else do you remember?","What would you put on next?","What made a game worth playing?","What did you learn from it?","What do you notice first?","What little things do you miss?","What makes a good read for you?","What was it like living there?"};
+                    constexpr std::array rude{"Spare me the menu review.","Your taste sounds dreadful.","That's why nobody picked you.","Sounds like you just complain.","Fascinating. A person saw a cloud.","No wonder they want a break.","Did you actually finish a book?","Glad I never lived there."};
+                    speak(listen[life.topic],Move::Listen);speak(ask[life.topic],Move::Ask);speak(rude[life.topic],Move::Dismiss);
+                } else if(life.stage==Stage::Refused) speak("Come on. I'm still talking.",Move::Insist);
+                speak(life.stage==Stage::Refused ? "I'll give you some space." : "I'll let you get back to it.",Move::Leave);
+            } else if(ui.peopleTab==5) {
+                choice("What have you prepared?",Command::Encounter,encounterCode(EncounterAction::AskPlan,actor));
+                choice("Show what I'm bringing",Command::Encounter,encounterCode(EncounterAction::ShowKit,actor));
+                choice(g.proposesEscape(actor) ? "Join their team" : "Ask them to join",Command::Encounter,encounterCode(EncounterAction::Invite,actor));
+                if(g.plan().enabled && g.sealOfficer()==actor)
+                    choice("Risk taking the blue office seal",Command::PlanOrder,planCode(PlanAction::Badge,actor));
+            } else {
+                bool found=false;
+                for(int i=0;i<int(arenaGear.size());++i) if(g.gearAvailable(actor,i)>0) {
+                    const int id=actor*64+i;
+                    choice(std::string(arenaGear[i].name)+" / "+std::to_string(g.gearPrice(actor,i))+" cr",Command::Encounter,encounterCode(EncounterAction::BuyGear,id));
+                    if(i<3 && g.personalStock(Goods::ShiftVoucher)) choice("Offer a shift voucher instead",Command::Encounter,encounterCode(EncounterAction::Barter,id));
+                    found=true;
+                }
+                if(!found) label(cx,start+27,"Nothing spare to offer today.",14,faded);
+            }
+            float by=start+std::max(stageHeight,row*33.f)+12;
+            illustratedCard({x,by,w,std::max(62.f,b.y+b.h-by-15)},ink(0xfff0cf),10);
+            float ty=by+26;
+            const auto words=g.contactLabel()==g.personName(actor) ? g.contactLine() : g.greeting(actor);
+            for(auto& line:wrap(words,16,w-30,3)) {label(x+15,ty,line,16,dark,3);ty+=20;}
+            return;
+        }
+    }
     const auto act=[&](Rect area,std::string_view text,CommunityAction action,int mode=0,bool strong=false) {
         button(area,text,Command::Contact,int(action)*8+mode,false,true,strong);
     };
@@ -754,9 +1244,9 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
             changeGood(start+128,"Request item / ");
             act({x,start+161,half,30},"Answer for "+std::to_string(ui.offerPrice)+" cr",CommunityAction::Answer,0,true);
             act({x+half+6,start+161,half,30},"Answer in exchange for item",CommunityAction::Answer,1);
-        } else if(g.incidentOpen()) {
-            button({x,start+46,w,32},"File an incident report",Command::FileIncident,0,false,true);
         }
+        if(g.incidentOpen() && (!illustrated || g.isWarden(actor)))
+            button({x,start+199,w,32},"File an incident report",Command::FileIncident,0,false,true);
     } else if(ui.peopleTab==1) {
         const float third=(w-10)/3;
         for(int i=0;i<int(infoNames.size());++i)
@@ -771,7 +1261,110 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
         if(g.operations())
             button({x,start+200,w,27},ui.paperJob>=0 ? "Ask about the selected work pool" : "Select an assignment on the wall timetable",
                 ui.paperJob>=0 ? Command::AskWork : Command::Daily,0,false,true);
+        if(g.field().clock.enabled) {
+            const int k=std::clamp(ui.mapDistrict,0,2);
+            button({x,start+233,third,26},std::string("Map / ")+planTargets[k],Command::MapDistrict,(k+1)%3,false,true);
+            button({x+third+5,start+233,third,26},"Ask for a sketch",Command::FieldDo,fieldCode(FieldAction::Sketch,actor,k),false,true);
+            button({x+2*(third+5),start+233,third,26},"Offer 3 cr for notes",Command::FieldDo,fieldCode(FieldAction::Sketch,actor,k+3),false,true);
+        }
+        if(illustrated && g.field().enabled) {
+            const auto crew=g.teamRoster();
+            if(g.isWarden(actor) || std::ranges::find(crew,actor)!=crew.end())
+                button({x,start+265,w,26},g.isWarden(actor) ? "Ask about the duty cards" : "Discuss crew business",
+                    Command::FieldOpen,64+actor,false,true);
+        }
+    } else if(ui.peopleTab==2 && illustrated && g.trading()) {
+        const float top=start+2,third=(w-10)/3;
+        const bool pending=ui.dealCounter.has_value();
+        const auto& terms=pending ? *ui.dealCounter : ui.dealDraft;
+        auto slip=[&](float left,int side) {
+            const bool mine=side==0;
+            const auto& amounts=mine ? terms.give : terms.want;
+            const int cash=mine ? terms.pay : terms.charge;
+            const float right=left+half;
+            illustratedCard({left,top,half,220},ink(mine ? 0xe8cfab : 0xc3d6c5));
+            label(left+12,top+20,mine ? "FROM ELI" : "FROM "+g.personName(actor),13,evergreen,1);
+            std::vector<int> lines;
+            const auto& initial=mine ? ui.dealDraft.give : ui.dealDraft.want;
+            for(int id=0;id<Game::exchangeEmpty;++id) if(amounts[id] || (pending && initial[id])) lines.push_back(id);
+            int pages=std::max(1,(int(lines.size())+2)/3),page=std::clamp(ui.dealPages[side],0,pages-1);
+            if(pages>1) {
+                button({right-82,top+5,31,19},"<",Command::DealPage,2*((page+pages-1)%pages)+side,false,true);
+                button({right-46,top+5,31,19},">",Command::DealPage,2*((page+1)%pages)+side,false,true);
+            }
+            if(lines.empty()) label(left+12,top+44,"No items on this slip",13,faded);
+            for(int j=0;j<3 && page*3+j<int(lines.size());++j) {
+                int id=lines[page*3+j];
+                auto condition=g.exchangeCondition(actor,id,mine,0,amounts[id]);
+                if(ui.incomingBid && amounts[id]>g.exchangeStock(actor,id,mine)) condition="Unavailable";
+                auto title=std::to_string(amounts[id])+" x "+g.exchangeLabel(id);
+                if(pending && initial[id]!=amounts[id]) title+=" (was "+std::to_string(initial[id])+")";
+                label(left+12,top+45+j*18,title,13,pending && initial[id]!=amounts[id] ? reddish : dark,1);
+                if(!condition.empty()) label(right-88,top+45+j*18,condition,11,faded);
+            }
+            rule(left+10,top+90,half-20,ink(0xa49176));
+            auto items=g.exchangeOptions(actor,mine);
+            if(items.size()>1) items.erase(items.begin());
+            auto it=std::find(items.begin(),items.end(),mine ? ui.dealOffer : ui.dealWant);
+            int index=it==items.end() ? 0 : int(it-items.begin()),id=items[index],count=int(items.size());
+            if(!pending && id!=Game::exchangeEmpty) {
+                auto cmd=mine ? Command::DealOffer : Command::DealWant;
+                button({left+9,top+99,28,23},"<",cmd,items[(index+count-1)%count],false,true);
+                button({right-37,top+99,28,23},">",cmd,items[(index+1)%count],false,true);
+                label(left+44,top+116,g.exchangeLabel(id),14,dark,1);
+                const auto condition=g.exchangeCondition(actor,id,mine,std::min(amounts[id],g.exchangeStock(actor,id,mine)-1));
+                label(left+12,top+143,std::to_string(g.exchangeStock(actor,id,mine))+" held"+(condition.empty() ? "" : " / "+condition),12,faded);
+                if(amounts[id]>0) button({right-117,top+126,55,24},"Remove",Command::DealQuantity,id*4+side*2,false,true);
+                if(amounts[id]<g.exchangeStock(actor,id,mine)) button({right-58,top+126,48,24},"Add",Command::DealQuantity,id*4+side*2+1,false,true);
+            } else if(pending) label(left+12,top+126,"Proposed by "+g.personName(actor),13,evergreen,1);
+            auto cashLine=std::to_string(cash)+" credits";
+            const int oldCash=mine ? ui.dealDraft.pay : ui.dealDraft.charge;
+            if(pending && oldCash!=cash) cashLine+=" (was "+std::to_string(oldCash)+")";
+            label(left+12,top+191,cashLine,16,pending && oldCash!=cash ? reddish : dark,1);
+            if(!pending) for(int n=0;n<3;++n)
+                button({right-120+n*37.f,top+173,33,25},std::array{"-1","+1","+5"}[n],Command::DealCash,side*4+n,false,true);
+            return id;
+        };
+        slip(x,0);int wanted=slip(x+half+6,1);
+        if(ui.incomingBid) {
+            const bool first=pending && terms.encode()==g.socialLife().bid.encode();
+            button({x,top+228,third,30},pending ? (first ? "Accept offer" : "Accept counteroffer") : "Send my counteroffer",Command::DealSubmit,0,false,true,true);
+            if(pending) button({x+third+5,top+228,third,30},"Make a counteroffer",Command::BidReply,1,false,true);
+            button({x+2*(third+5),top+228,third,30},"Decline trade",Command::BidReply,0,false,true);
+        } else if(pending) {
+            button({x,top+228,half,30},"Accept counteroffer",Command::DealSubmit,0,false,true,true);
+            button({x+half+6,top+228,half,30},"Decline and revise",Command::DealDecline,0,false,true);
+        } else {
+            button({x,top+228,w,30},"Propose trade",Command::DealSubmit,0,false,true,true);
+            button({x,top+266,third,25},"Offer a gift",Command::FieldOpen,128+actor,false,true);
+            button({x+third+5,top+266,third,25},"Ask about gear",Command::PeopleTab,6,false,true);
+            if(!g.isWarden(actor) && wanted<int(Goods::Count))
+                button({x+2*(third+5),top+266,third,25},"Risk taking item",Command::Contact,int(CommunityAction::TakeFrom)*8+3,false,true);
+        }
+    } else if(ui.peopleTab==2 && illustrated) {
+        const float cardH=102.f, cy=start+5;
+        illustratedCard({x,cy,half,cardH},ink(0xe8cfab));
+        illustratedCard({x+half+6,cy,half,cardH},ink(0xc3d6c5));
+        auto picker=[&](float left,bool mine) {
+            int good=mine ? ui.good : ui.wanted;
+            label(left+13,cy+23,mine ? "FROM YOUR LOCKER" : "ASK THEM FOR",11,faded,1);
+            label(left+13,cy+49,goodsNames[good],19,dark,2);
+            const auto command=mine ? Command::ChooseGood : Command::SetWanted;
+            button({left+12,cy+62,40,26},"<",command,(good+15)%16,false,true);
+            button({left+half-52,cy+62,40,26},">",command,(good+1)%16,false,true);
+            if(mine) label(left+65,cy+80,std::to_string(g.personalStock(Goods(good)))+" held",12,dark);
+        };
+        picker(x,true);picker(x+half+6,false);
+        button({x,cy+113,half,32},"Propose this swap",Command::Encounter,encounterCode(EncounterAction::Swap,actor*256+ui.good*16+ui.wanted),false,true,true);
+        act({x+half+6,cy+113,half,32},"Offer your item as a gift",CommunityAction::Offer,1);
+        price(cy+157,ui.offerPrice,"Credit offer");
+        act({x,cy+190,half,30},"Sell "+std::string(goodsNames[ui.good]),CommunityAction::Offer);
+        // Buying uses the request on the right-hand slip.
+        button({x+half+6,cy+190,half,30},"Buy "+std::string(goodsNames[ui.wanted]),Command::Contact,int(CommunityAction::Buy)*8+2,false,true);
+        button({x,cy+227,half,29},"Ask about equipment",Command::PeopleTab,6,false,true);
+        if(!g.isWarden(actor)) act({x+half+6,cy+227,half,29},"Risk taking "+std::string(goodsNames[ui.wanted]),CommunityAction::TakeFrom,2);
     } else if(ui.peopleTab==2) {
+        const float goodsTop=start;
         constexpr int pages=int(Goods::Count)/4;
         const int page=std::clamp(ui.goodsPage,0,pages-1);
         for(int i=0;i<4;++i) {
@@ -779,27 +1372,30 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
             const auto item=Goods(good);
             std::string text=goodsNames[good];
             if(g.personalStock(item)>0) text+=" ("+std::to_string(g.personalStock(item))+")";
-            button({x+i*(col+gap),start,col,30},text,Command::ChooseGood,good,ui.good==good,true);
+            button({x+i*(col+gap),goodsTop,col,30},text,Command::ChooseGood,good,ui.good==good,true);
         }
-        if(page>0) button({x,start+34,59,25},"Prev",Command::GoodsPage,-1,false,true);
-        label(x+w/2-19,start+51,std::to_string(page+1)+" / "+std::to_string(pages),12,faded);
-        if(page+1<pages) button({x+w-59,start+34,59,25},"Next",Command::GoodsPage,1,false,true);
-        price(start+64,ui.offerPrice);
-        act({x,start+102,half,32},"Ask to buy "+std::string(goodsNames[ui.good]),CommunityAction::Buy);
-        act({x+half+6,start+102,half,32},"Offer to sell "+std::string(goodsNames[ui.good]),CommunityAction::Offer,0,true);
-        act({x,start+141,half,29},"Give as a gift",CommunityAction::Offer,1);
-        if(!g.isWarden(actor)) act({x+half+6,start+141,half,29},"Risk taking the item",CommunityAction::TakeFrom);
+        if(page>0) button({x,goodsTop+34,59,25},"Prev",Command::GoodsPage,-1,false,true);
+        label(x+w/2-19,goodsTop+51,std::to_string(page+1)+" / "+std::to_string(pages),12,faded);
+        if(page+1<pages) button({x+w-59,goodsTop+34,59,25},"Next",Command::GoodsPage,1,false,true);
+        price(goodsTop+64,ui.offerPrice);
+        act({x,goodsTop+102,half,32},"Ask to buy "+std::string(goodsNames[ui.good]),CommunityAction::Buy);
+        act({x+half+6,goodsTop+102,half,32},"Offer to sell "+std::string(goodsNames[ui.good]),CommunityAction::Offer,0,true);
+        act({x,goodsTop+141,half,29},"Give as a gift",CommunityAction::Offer,1);
+        if(!g.isWarden(actor)) act({x+half+6,goodsTop+141,half,29},"Risk taking the item",CommunityAction::TakeFrom);
     } else {
         if(g.inCorner()) act({x,start,w,32},"Return to the group",CommunityAction::Leave,0,true);
         else for(int i=0;i<int(meetingNames.size());++i)
             act({x,start+i*36.f,w,31},std::string("Invite / ")+meetingNames[i],CommunityAction::Invite,i);
-        label(x,start+129,"A confrontation can lead to injury and disciplinary action.",13,reddish,1);
-        act({x,start+141,w,31},"Start a confrontation",CommunityAction::Confront);
+        if(!illustrated) {
+            label(x,start+129,"A confrontation can lead to injury and disciplinary action.",13,reddish,1);
+            act({x,start+141,w,31},"Start a confrontation",CommunityAction::Confront);
+        }
     }
-    float reply=b.y+b.h-50;
-    for(const auto& line:wrap(g.contactLabel().empty() ? g.contactLine() : g.contactLabel()+": "+g.contactLine(),13,w)) {
+    if(illustrated) illustratedCard({x,b.y+b.h-83,w,70},ink(0xffefce));
+    float reply=b.y+b.h-(illustrated ? 61 : 50);
+    for(const auto& line:wrap(illustrated && ui.peopleTab==2 && !ui.dealReply.empty() ? g.personName(actor)+": "+ui.dealReply : illustrated && g.contactLabel()!=g.personName(actor) ? g.greeting(actor) : g.contactLabel()+": "+g.contactLine(),13,w-20)) {
         if(reply>b.y+b.h-8) break;
-        label(x,reply,line,13,dark);reply+=16;
+        label(x+8,reply,line,13,dark);reply+=16;
     }
 }
 void Interface::salePanel(const Game& g,const Screen& ui,Rect b) {
@@ -873,7 +1469,7 @@ void Interface::timetablePaper(const Game& g,const Screen& ui,Rect b) {
     for(int i=0;i<g.workListingCount();++i) if(plan.work[i].start>=0)
         entries.push_back({plan.work[i].start,plan.work[i].end,i,
             g.refinedServices() && g.jobAt(i)==Action::Canteen ? "Stock the canteen" :
-            g.jobAt(i)==Action::Repair && plan.shower && plan.work[i].end<plan.shower.open ? "Service shower stalls" : info(g.jobAt(i)).label,"Work"});
+            g.jobAt(i)==Action::Repair && plan.renovation>=0 ? "Passage renovation" : g.jobAt(i)==Action::Repair && plan.shower && plan.work[i].end<plan.shower.open ? "Service shower stalls" : info(g.jobAt(i)).label,"Work"});
     std::stable_sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.start<b.start;});
     rule(x,y+151,w,outline);
     label(x+4,y+167,"TIME",10,faded,1);
@@ -939,7 +1535,7 @@ void Interface::timetablePaper(const Game& g,const Screen& ui,Rect b) {
 }
 void Interface::inventoryIcon(Rect box,int group,int item) {
     constexpr std::array palette{0x827653u,0x516d79u,0x75644fu,0x6e697du,0x557362u,0x92734du};
-    rect(box,ink(palette[(item+group*3)%palette.size()]));
+    round(box,6,ink(palette[(item+group*3)%palette.size()]));
     const auto c=pale;
     const float x=box.x,y=box.y,s=box.w;
     if(group==0) {
@@ -958,13 +1554,24 @@ void Interface::inventoryIcon(Rect box,int group,int item) {
             point(x+s*.45f,y+s*.48f,s*.09f,evergreen);point(x+s*.59f,y+s*.61f,s*.10f,coal);
         } else {point(x+s*.47f,y+s*.53f,s*.15f,ink(palette[(item+3)%palette.size()]));}
     } else if(group==2) {
-        if(garments[item].kind==GarmentKind::Top) polygon({{x+.17f*s,y+.34f*s},{x+.35f*s,y+.22f*s},{x+.65f*s,y+.22f*s},{x+.82f*s,y+.34f*s},{x+.67f*s,y+.48f*s},{x+.67f*s,y+.78f*s},{x+.33f*s,y+.78f*s},{x+.33f*s,y+.48f*s}},c);
+        if(item==garmentCount) {
+            round({x+s*.29f,y+s*.22f,s*.24f,s*.46f},s*.045f,c);
+            round({x+s*.29f,y+s*.51f,s*.49f,s*.22f},s*.09f,c);
+            rule(x+s*.30f,y+s*.34f,s*.22f,coal);
+        } else if(garments[item].kind==GarmentKind::Top) polygon({{x+.17f*s,y+.34f*s},{x+.35f*s,y+.22f*s},{x+.65f*s,y+.22f*s},{x+.82f*s,y+.34f*s},{x+.67f*s,y+.48f*s},{x+.67f*s,y+.78f*s},{x+.33f*s,y+.78f*s},{x+.33f*s,y+.48f*s}},c);
         else if(garments[item].kind==GarmentKind::Trousers) {
             rect({x+s*.28f,y+s*.22f,s*.44f,s*.20f},c);
             rect({x+s*.28f,y+s*.40f,s*.17f,s*.40f},c);rect({x+s*.55f,y+s*.40f,s*.17f,s*.40f},c);
         } else {
             rect({x+s*.21f,y+s*.55f,s*.60f,s*.18f},c);rect({x+s*.23f,y+s*.35f,s*.23f,s*.24f},c);
         }
+    } else if(group==5) {
+        if(item==5) for(int i=0;i<3;++i) round({x+s*(.2f+i*.21f),y+s*.32f,s*.14f,s*.4f},2,gold);
+        else if(item==0) {
+            polygon({{x+.17f*s,y+.72f*s},{x+.26f*s,y+.80f*s},{x+.83f*s,y+.32f*s},{x+.67f*s,y+.18f*s}},c);
+        } else if(item<3) {
+            polygon({{x+.20f*s,y+.68f*s},{x+.78f*s,y+.20f*s},{x+.56f*s,y+.64f*s},{x+.27f*s,y+.77f*s}},c);
+        } else {round({x+s*.17f,y+s*.32f,s*.66f,s*.16f},2,c);round({x+s*.22f,y+s*.43f,s*.17f,s*.26f},2,gold);}
     } else if(group==4) {
         if(item==0) round({x+s*.19f,y+s*.38f,s*.62f,s*.33f},s*.10f,c);
         else {
@@ -982,7 +1589,8 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
     const bool shop=ui.lockerTab==4;
     constexpr std::array sections{"Belongings","Food & drink","Wardrobe","Clinic reports"};
     if(!shop) {
-        const float tabWidth=(w-15)/4;
+        const bool board=g.plan().enabled;const float tabWidth=board ? (w-20)/5 : (w-15)/4;
+        if(board) button({x+4*(tabWidth+5),y+73,tabWidth,28},"Plan board",Command::PlanBoard,0,false,true);
         for(int i=0;i<4;++i) button({x+i*(tabWidth+5),y+73,tabWidth,28},sections[i],Command::LockerTab,i,ui.lockerTab==i,true);
     } else label(x,y+90,"Clothing counter / Workwear, spares and better finishes",13,dark,1);
     const int category=shop ? 2 : ui.lockerTab;
@@ -994,37 +1602,51 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
     constexpr std::array pantrySupplies{8,10,11};
     constexpr std::array bathItems{"Soap","Body wash","Shampoo"};
     constexpr int bathOffset=int(properties.size());
-    const auto bathItem=[&](int id) {return category==0 && id>=bathOffset;};
+    constexpr int gearOffset=bathOffset+3;
+    const auto gearItem=[&](int id){return category==0 && id>=gearOffset;};
+    const auto bathItem=[&](int id) {return category==0 && id>=bathOffset && id<gearOffset;};
     const auto isPantry=[&](int i) {return std::ranges::find(pantrySupplies,i)!=pantrySupplies.end();};
     if(category==0) {
         for(int i=0;i<int(properties.size());++i) if(g.stock(i) && !isPantry(i)) items.push_back(i);
+        for(int i=0;i<int(arenaGear.size());++i) if(g.encounters().gear[i]) items.push_back(gearOffset+i);
         for(int i=0;i<int(bathItems.size());++i) if(g.hygieneStock(i+1)) items.push_back(bathOffset+i);
     }
     if(category==1) {
         for(int i:pantrySupplies) if(g.stock(i)) items.push_back(foodCount+i);
         for(int i=0;i<foodCount;++i) if(g.packedFood(i)) items.push_back(i);
     }
-    if(category==2) for(int i=0;i<garmentCount;++i)
-        if(shop ? g.garment(i).state==GarmentState::Missing : g.garment(i).state!=GarmentState::Missing) items.push_back(i);
+    if(category==2) {
+        if(!shop && g.catalogueShows(Action::Socks)) items.push_back(garmentCount);
+        for(int i=0;i<garmentCount;++i)
+            if(shop ? g.garment(i).state==GarmentState::Missing : g.garment(i).state!=GarmentState::Missing) items.push_back(i);
+    }
     if(category==3) items=g.lockerNotes();
     const int pages=std::max(1,(int(items.size())+5)/6), page=std::clamp(ui.lockerPage,0,pages-1);
     if(items.empty()) label(x,y+137,"Nothing is stored here yet.",14,faded);
     const auto title=[&](int id) {
+        if(gearItem(id)) return std::string(arenaGear[id-gearOffset].name);
         if(bathItem(id)) return std::string(bathItems[id-bathOffset]);
         if(category==0) return std::string(properties[id].name);
         if(category==1) return std::string(id>=foodCount ? properties[id-foodCount].name : foods[id].name);
-        if(category==2) return std::string(garments[id].name);
+        if(category==2) return std::string(id==garmentCount ? "Clean socks" : garments[id].name);
         return g.noteTitle(id);
     };
     const auto subtitle=[&](int id) {
+        if(gearItem(id)) return std::to_string(g.encounters().gear[id-gearOffset])+" stored / Encounter kit";
         if(bathItem(id)) return std::to_string(g.hygieneStock(id-bathOffset+1))+" available / Optional at the shower";
         if(category==0) return std::string(properties[id].use);
         if(category==1 && id>=foodCount) return std::string(properties[id-foodCount].use);
         if(category==1) return std::string(foods[id].kind==FoodKind::Soup ? "A warm dish that also helps with thirst." :
             foods[id].kind==FoodKind::Snack ? "A small snack to take the edge off hunger." : foods[id].kind==FoodKind::Sweet ?
             "Something sweet for a change." : "A substantial meal to keep hunger down.");
-        if(category==2) return shop ? (g.stockedGarment(id) ? "Price / "+std::to_string(garments[id].price)+" cr" : std::string("Sold out")) :
-            g.garmentCondition(id);
+        if(category==2) {
+            if(id==garmentCount) {
+                const int pairs=g.supplyStock(int(Supply::Socks));
+                return pairs==0 ? std::string("No clean pairs left") : std::to_string(pairs)+(pairs==1 ? " pair available" : " pairs available");
+            }
+            return shop ? (g.stockedGarment(id) ? "Price / "+std::to_string(garments[id].price)+" cr" : std::string("Sold out")) :
+                g.garmentCondition(id);
+        }
         return std::string("Stored on paper");
     };
     for(int j=0;j<6 && page*6+j<int(items.size());++j) {
@@ -1032,8 +1654,9 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
         const float col=(w-8)/2, top=y+114+(j/2)*49;
         const Rect tile{x+(j%2)*(col+8),top,col,45};
         const bool highlighted=bind(tile,Command::LockerSelect,id) || id==ui.lockerItem;
-        rect(tile,highlighted ? soft : white);border(tile,outline);
-        if(bathItem(id)) inventoryIcon({tile.x+6,tile.y+6,32,32},4,id-bathOffset);
+        illustratedCard(tile,highlighted ? soft : white,7);
+        if(gearItem(id)) inventoryIcon({tile.x+6,tile.y+6,32,32},5,id-gearOffset);
+        else if(bathItem(id)) inventoryIcon({tile.x+6,tile.y+6,32,32},4,id-bathOffset);
         else if(category==1 && id>=foodCount) inventoryIcon({tile.x+6,tile.y+6,32,32},0,id-foodCount);
         else inventoryIcon({tile.x+6,tile.y+6,32,32},category,id);
         label(tile.x+47,top+17,title(id),13,dark,1);
@@ -1058,6 +1681,9 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
         for(int line=0;line<lines && from+line<int(notes.size());++line)
             label(x,foot+23+line*16,notes[from+line],12,dark);
         act({x+w-119,y+b.h-40,119,27},"Discard note",HomeAction::DiscardNote,id);
+    } else if(category==2 && id==garmentCount) {
+        if(const auto reason=g.unavailable(Action::Socks);!reason.empty()) label(x,foot+27,subtitle(id),13,faded);
+        else button({x,foot+15,w,33},"Change socks",Command::Action,int(Action::Socks),false,true,true);
     } else if(category==2) {
         float yy=foot+19;
         for(const auto& line:wrap(garments[id].hint,12,w)) {label(x,yy,line,12,dark);yy+=15;}
@@ -1072,6 +1698,9 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
             const auto action=id-foodCount==8 ? Action::Tea : id-foodCount==10 ? Action::Fruit : Action::Oats;
             button({x,foot+15,w,33},info(action).label,Command::Action,int(action),false,true,true);
         }
+    } else if(gearItem(id)) {
+        label(x,foot+27,id==gearOffset+5 ? "Spent one round at a time during an encounter." :
+            "Available in a confrontation. Firearms also require ammunition.",13,faded);
     } else if(bathItem(id)) {
         label(x,foot+27,"Select this product at a shower stall when you want to use it.",13,faded);
     } else {
@@ -1251,7 +1880,7 @@ void Interface::canteenMenu(const Game& g,const Screen& ui,Rect b) {
 
 void Interface::publicNotices(const Game& g,float width,float y) {
     struct Venue {PublicPlace place; const char* name; int symbol;};
-    constexpr std::array places{Venue{PublicPlace::Dining,"Canteen",1},Venue{PublicPlace::Common,"Common",5},
+    constexpr std::array places{Venue{PublicPlace::Dining,"Canteen",1},Venue{PublicPlace::Common,"Common",5},Venue{PublicPlace::Gym,"Gym",5},
         Venue{PublicPlace::Shop,"Shop",3},Venue{PublicPlace::Showers,"Showers",2},Venue{PublicPlace::Infirmary,"Infirmary",4}};
     float right=width-24;
     for(auto entry=places.rbegin();entry!=places.rend();++entry) if(g.facilityOpen(entry->place)) {
@@ -1271,14 +1900,17 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
     if(p==Panel::None) return;
     const bool modern=g.operations() && !ui.legacyControls;
     const float width=modern ? std::min(p==Panel::WorkForm ? 828.f : 698.f,room.w-48) : room.w-44;
-    const Rect b{room.x+(room.w-width)*.5f,room.y+24,width,room.h-45};
+    float height=room.h-45;
+    if(modern && p==Panel::People && ui.peopleTab==4) height=std::min(height,g.socialLife().enabled ? 487.f : 444.f);
+    const Rect b{room.x+(room.w-width)*.5f,room.y+24+(room.h-45-height)*.56f,width,height};
     if(modern) {
         rect(room,ink(0x071118,.48f));
         bind(room,Command::None);
     }
     const float x=b.x+23,w=b.w-46;
-    rect(b,paper); border(b,outline); rect({b.x,b.y,b.w,3},gold);
-    const char* title=p==Panel::WorkForm ? "Prison work application" : p==Panel::CanteenMenu ? (ui.extrasMenu ? "Canteen takeaway" : "Today's canteen menu") : p==Panel::Session ? "Session" : p==Panel::ShopCounter ? "Prison shop" : p==Panel::Locker ? (ui.lockerTab==4 ? "Prison clothing" : "Cell locker") :
+    illustratedCard(b,paper,13);
+    rule(b.x+18,b.y+6,b.w-36,ink(0xfff7dc));
+    const char* title=p==Panel::Field ? std::array{"Crew meeting","Duty cards & crew","Offer a gift","Divide the haul","Field notebook","Field finds"}[ui.fieldPage] : p==Panel::PlanBoard ? "Operation board" : p==Panel::TeamLocker ? "Team locker" : p==Panel::WorkForm ? "Prison work application" : p==Panel::CanteenMenu ? (ui.extrasMenu ? "Canteen takeaway" : "Today's canteen menu") : p==Panel::Session ? "Session" : p==Panel::ShopCounter ? "Prison shop" : p==Panel::Locker ? (ui.lockerTab==4 ? "Prison clothing" : "Cell locker") :
         p==Panel::Bin ? "Waste and cleaning" : p==Panel::Object ? "Nearby object" : p==Panel::SaveMenu ? "Save session" : p==Panel::LoadMenu ? "Load session" :
         p==Panel::People ? "Conversations" : p==Panel::Sell ? "Sell from the cell" : p==Panel::Console ? "Developer console" : p==Panel::Health ? "Health report" : p==Panel::Log ? "Event Log" :
         p==Panel::Schedule ? "Canteen timetable" : p==Panel::Daily ? "Duty desk timetable" : p==Panel::Pantry ? "Pantry" : p==Panel::Help ? "Controls" : p==Panel::Market ? "Property & canteen" : p==Panel::Supplies ? "Consumable supplies" : p==Panel::Upgrades ? "Cell upgrades" : p==Panel::Progress ? "Progress" : p==Panel::Escape ? "Escape attempt" :
@@ -1290,6 +1922,8 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
     rule(x,b.y+61,w,outline);
     if(p==Panel::WorkForm) {workForm(g,ui,b);return;}
     if(p==Panel::CanteenMenu) {canteenMenu(g,ui,b);return;}
+    if(p==Panel::Field) {fieldPanel(g,ui,b);return;}
+    if(p==Panel::PlanBoard || p==Panel::TeamLocker) {planBoard(g,ui,b);return;}
     if(p==Panel::Session) {
         float y=b.y+82;
         const auto row=[&](std::string_view title,Command command) {
@@ -1303,7 +1937,8 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
         row(ui.cameraClose ? "Wide camera" : "Close camera",Command::CloseCamera);
         row("Reset camera",Command::OrbitHome);
         toggle({x,y,w* .49f,33},"Reduce motion",Command::Motion,0,ui.reduced);
-        if(ui.audioAvailable) toggle({x+w*.51f,y,w*.49f,33},"Sound",Command::Sound,0,!ui.muted);
+        if(ui.audioAvailable) toggle({x+w*.51f,y,w*.49f,33},"Voices and effects",Command::Sound,0,!ui.muted);
+        toggle({x,y+41,w,31},"Background music (F8)",Command::Music,0,!ui.musicMuted);
         return;
     }
     if(p==Panel::ShopCounter) {if(g.shopping()) shop(g,ui,{b.x+4,b.y-1,b.w-8,b.h});return;}
@@ -1327,7 +1962,18 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
         } else label(x,b.y+111,"The object is no longer here.",15,faded);
         return;
     }
-    if(p==Panel::People) {peoplePanel(g,ui,b);return;}
+    if(p==Panel::People) {
+        if(seenPeopleTab_!=ui.peopleTab || seenActor_!=ui.inmate) {
+            seenPeopleTab_=ui.peopleTab;seenActor_=ui.inmate;topicAt_=uiSeconds_;
+        }
+        auto first=vertices_->size();
+        peoplePanel(g,ui,b);
+        if(!ui.reduced) {
+            const float alpha=mix(.60f,1.f,smooth((uiSeconds_-topicAt_)/.16f));
+            for(auto i=first;i<vertices_->size();++i) (*vertices_)[i].ink.a*=alpha;
+        }
+        return;
+    }
     if(p==Panel::Sell) {salePanel(g,ui,b);return;}
     if(p==Panel::SaveMenu || p==Panel::LoadMenu) {
         const bool saving=p==Panel::SaveMenu;
@@ -1421,7 +2067,7 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
                 const Rect row{x,top,w,pitch-3};
                 const bool available=tomorrow && g.bookingBarrier(i).empty();
                 const bool hot=tomorrow && bind(row,Command::Book,i);
-                rect(row,hot ? soft : white);border(row,outline);
+                illustratedCard(row,hot ? soft : white,6);
                 label(x+6,top+17,info(a).label,12,available ? dark : faded,1);
                 const std::string timing=slot.start<0 ? "Closed" : time(slot.start)+" / "+time(slot.end);
                 const auto status=(g.booked(i,tomorrow) ? std::string("Booked  /  ") : "")+timing;
@@ -1485,7 +2131,7 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
                 const Rect row{x,b.y+139+i*rowHeight,w,rowHeight-4};
                 const bool owned=g.installed(CellUpgrade(i));
                 const bool hot=bind(row,Command::Install,i);
-                rect(row,hot ? soft : white);border(row,outline);
+                illustratedCard(row,hot ? soft : white,6);
                 label(x+10,row.y+16,upgrade.name,15,dark,1);
                 const std::string fee=owned ? "Installed" : "Install / "+std::to_string(upgrade.price)+" cr";
                 label(x+w-10-measure(fee,12,1),row.y+16,fee,12,g.upgradeBarrier(i).empty() || owned ? evergreen : faded,1);
@@ -1501,7 +2147,7 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
                 const float left=x+(i%2)*(tile+12), y=b.y+142+(i/2)*47.f;
                 const Rect row{left,y,tile,42};
                 const bool hot=bind(row,Command::BuySupply,i);
-                rect(row,hot ? soft : white);border(row,outline);
+                illustratedCard(row,hot ? soft : white,6);
                 label(left+10,y+17,supply.name,14,dark,1);
                 label(left+10,y+34,std::to_string(g.supplyStock(i))+" available",11,faded);
                 const auto price=std::to_string(supply.price)+" cr / 2";
@@ -1521,7 +2167,7 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
             const bool locked=!g.canBuyProperty(i);
             const bool enabled=!locked && !owned && g.credits()>=properties[i].price;
             const bool hot=bind(card,Command::Buy,i);
-            rect(card,hot ? soft : white);border(card,outline);
+            illustratedCard(card,hot ? soft : white,6);
             label(xx+8,yy+17,properties[i].name,14,dark,1);
             label(xx+8,yy+33,properties[i].use,11,faded);
             std::string price=locked ? std::string(progressName(propertyLevel(i))) : owned ? "Owned" : std::to_string(properties[i].price)+" cr";
@@ -1535,18 +2181,18 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
         const auto message=g.escapeRoute()>=0 ? std::string("An attempt is in progress.") : g.escapeBarrier();
         std::string rules=g.deathSentence() ? "Escape must succeed before "+timestamp(g.sentenceSteps(),g.minuteSteps())+". A failed bid leaves that date in force." :
             "An escape ends the sentence in victory. A failed bid adds time. Police may use lethal force.";
-        for(const auto& l:wrap(message.empty() ? rules+" An attempt takes at least 12 game minutes." : message,16,w-8)) {
+        for(const auto& l:wrap(message.empty() ? rules+(ui.legacyControls ? " An attempt takes at least 12 game minutes." : " Collect all three seals and reach the exit.") : message,16,w-8)) {
             label(x,yy,l,16,dark);yy+=24;
         }
         if(!message.empty()) return;
         constexpr const char* detail[]={"A quiet bid alone. Failure adds 2 to 5 days.","A collective bid. Failure adds 3 to 6 days.",
             "Risk lethal violence. Eli or an officer may die. Failure adds 7 to 10 days."};
         for(int i=0;i<3;++i) {
-            button({x,yy+9,w,29},std::string(escapeNames[i])+"  /  "+std::to_string(g.escapeChance(i))+"% success",Command::Route,i,ui.route==i,true);
+            button({x,yy+9,w,29},std::string(escapeNames[i])+(ui.legacyControls ? "  /  "+std::to_string(g.escapeChance(i))+"% success" : ""),Command::Route,i,ui.route==i,true);
             yy+=56;
             constexpr const char* capitalDetail[]={"A solitary bid. Eli can press on or return to custody.",
                 "A group bid. Eli can stay with the others or part ways.","A confrontation can end in lethal force. Eli or an officer may die."};
-            label(x,yy,g.deathSentence() ? capitalDetail[i] : detail[i],12,faded);yy+=9;
+            label(x,yy,!ui.legacyControls ? g.kitDescription(i) : g.deathSentence() ? capitalDetail[i] : detail[i],12,faded);yy+=9;
         }
         if(ui.route>=0) button({x,b.y+b.h-54,w,37},"Commit to "+std::string(escapeNames[ui.route]),Command::Commit,0,false,true,true);
         return;
@@ -1626,6 +2272,7 @@ void Interface::sceneStatus(const Game& g,const Screen& ui,Rect room) {
         g.diningPlate()>=0 ? "Eating "+std::string(foods[g.diningPlate()].name) :
         g.atWork() ? workPrompt(g.shift()) :
         g.current().request.id ? std::string(info(g.current().request.action).label) : "";
+    if(g.encounters().trainingEnd) status=g.tick()<g.encounters().trainingStart ? "Waiting for the gym station" : "Training";
     if(!g.actionQueue().empty()) {
         if(!status.empty()) status+="  /  ";
         status+=std::to_string(g.actionQueue().size())+" queued";
@@ -1638,21 +2285,28 @@ void Interface::sceneStatus(const Game& g,const Screen& ui,Rect room) {
     }
     const float y=room.y+room.h+9;
     const Rect strip{room.x,y,room.w,65};
-    round(strip,8,ink(0x1b292e));
+    illustratedCard(strip,ink(0x38494c),11);
     const auto& sub=g.subtitle();
     const bool speaks=!sub.words.empty() && g.tick()<sub.expires;
     const auto name=speaks ? sub.speaker : std::string("Around Eli");
-    point(room.x+24,y+30,4,ink(0xeab982));
-    label(room.x+39,y+21,name,11,ink(0xf1be89),1);
+    int speaker=-1;
+    for(int actor:g.scenePeople()) if(name==g.personName(actor)) {speaker=actor;break;}
+    round({room.x+7,y+6,50,53},8,ink(0xa8bbaa));
+    if(speaker>=0 || (speaks && name=="Eli")) portrait(room.x+31,y+56,.269f,speaker,speaks,ui.reduced,&g);
+    else icon(room.x+19,y+20,25,ink(0x3b514f),0);
+    label(room.x+69,y+21,name,11,ink(0xf1be89),1);
     const auto context=!ui.notice.empty() ? ui.notice : speaks ? sub.words : g.roomDescription();
-    const auto words=wrap(context,16,room.w-56,3);
+    const auto words=wrap(context,16,room.w-88,3);
     for(std::size_t i=0;i<std::min<std::size_t>(2,words.size());++i)
-        label(room.x+39,y+42+17*i,words[i],16,pale,3);
+        label(room.x+69,y+42+17*i,words[i],16,pale,3);
 }
 
 void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int he,
                         float mouseX,float mouseY,float endingTime,bool hasSave) {
     if(wi<=0 || he<=0) return;
+    auto frameTime=std::chrono::steady_clock::now();
+    uiDelta_=std::clamp(std::chrono::duration<float>(frameTime-lastFrame_).count(),0.f,.1f);
+    lastFrame_=frameTime;uiSeconds_+=uiDelta_;still_=ui.reduced;
     scale_=std::min({1.30f,wi/1100.f,he/790.f});
     const float w=wi/scale_,h=he/scale_;
     controls_.clear(); frame.ui.clear(); vertices_=&frame.ui;
@@ -1668,10 +2322,10 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
     const Rect room=modern ? Rect{24,76,w-48,h-196} : Rect{28,108,rail.x-47,h-259};
     frame.viewport={room.x*scale_,room.y*scale_,room.w*scale_,room.h*scale_};
     if(modern) {
-        rect({0,64,w,12},ink(0x10191d));
-        rect({0,76,room.x,room.h},ink(0x10191d));
-        rect({room.x+room.w,76,room.x,room.h},ink(0x10191d));
-        rect({0,room.y+room.h,w,h-room.y-room.h},ink(0x10191d));
+        rect({0,64,w,12},ink(0x292c38));
+        rect({0,76,room.x,room.h},ink(0x292c38));
+        rect({room.x+room.w,76,room.x,room.h},ink(0x292c38));
+        rect({0,room.y+room.h,w,h-room.y-room.h},ink(0x292c38));
     } else {
     rect({0,87,room.x, h-87},night);
     rect({room.x,87,w-room.x,21},night);
@@ -1691,6 +2345,7 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
     if(g.publicPlace()==PublicPlace::Dining) location="DINING HALL";
     if(g.publicPlace()==PublicPlace::Common) location="COMMON AREA";
     if(g.inCorner()) location="QUIET CORNER";
+    if(g.publicPlace()==PublicPlace::Gym) location="GYM";
     if(g.publicPlace()==PublicPlace::Showers) location="SHOWER BLOCK";
     if(g.publicPlace()==PublicPlace::Infirmary) location="INFIRMARY";
     if(g.exitSceneProgress()<1.f) location=g.travelDestination()==PublicPlace::Cell ? "RETURNING TO THE CELL" : "CORRIDOR";
@@ -1751,6 +2406,11 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         }
         button({sx,rail.y+rail.h-61,sw,39},"New Sentence",Command::Restart,0,false,true);
     } else if(!modern) care(g,ui,rail);
+    if(modern && ui.panel==Panel::None && (g.encounters().maze || g.encounters().duel>=0)) {
+        controls_.clear();arcadePanel(g,ui,room);
+        button({w-102,17,78,32},"Session",Command::SessionMenu,0,false);
+        return;
+    }
     if(modern && ui.panel==Panel::None && (g.theft().item>=0 || g.escapeRoute()>=0)) {
         const Rect challenge{room.x+room.w-325,room.y+56,311,std::min(433.f,room.h-65)};
         round(challenge,12,paper);
@@ -1759,7 +2419,10 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         else care(g,ui,challenge);
     }
     const float fy=h-35;
-    button({28,fy,91,25},ui.paused ? "Resume" : "Pause",Command::Pause,0,ui.paused);
+    if(g.phase()==Phase::Playing && ui.popupOpen()) {
+        round({28,fy,91,25},4,ink(0x293b3b));
+        label(38,fy+17,"Clock paused",12,gold,1);
+    } else button({28,fy,91,25},ui.paused ? "Resume" : "Pause",Command::Pause,0,ui.paused);
     for(int i=0;i<3;++i) {
         const int n=1<<i;
         button({129+i*44.f,fy,38,25},std::to_string(n)+"x",Command::Speed,n,ui.speed==n);
@@ -1788,7 +2451,7 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         const auto v=frame.ui.size(),c=controls_.size();
         panel(g,ui,room,showEnding);
         if(g.operations() && !ui.reduced && !showEnding) {
-            const float p=smooth(std::chrono::duration<float>(now-panelAt_).count()/.145f);
+            const float p=smooth(std::chrono::duration<float>(now-panelAt_).count()/.22f);
             const float dy=(1-p)*9.f;
             for(auto i=v;i<frame.ui.size();++i) {frame.ui[i].y+=dy*scale_;frame.ui[i].ink.a*=mix(.50f,1.f,p);}
             for(auto i=c;i<controls_.size();++i) controls_[i].box.y+=dy;
@@ -1797,7 +2460,7 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
 }
 void Interface::sceneMarkers(Frame& frame,const Game& game,const Screen& ui,float cursorX,float cursorY,float time) {
     if(game.operations() && !ui.legacyControls) {
-        if(game.phase()!=Phase::Playing || ui.panel!=Panel::None || game.theft().item>=0 || game.escapeRoute()>=0)
+        if(game.phase()!=Phase::Playing || ui.panel!=Panel::None || game.theft().item>=0 || game.encounters().duel>=0 || game.escapeRoute()>=0)
             dismissWorldMenu(time);
         else sceneMenus(frame,game,ui,time);
         return;
@@ -1846,7 +2509,7 @@ void Interface::sceneMarkers(Frame& frame,const Game& game,const Screen& ui,floa
     const Vec d=unit(end-origin),p{-d.y*.65f,d.x*.65f,0};
     polygon({{origin.x+p.x,origin.y+p.y},{end.x+p.x,end.y+p.y},{end.x-p.x,end.y-p.y},{origin.x-p.x,origin.y-p.y}},
             ink(0xffffff,.85f*hoverFade_));
-    rect({left,y,right-left,27},ink(0x17212b,.92f*hoverFade_));
+    rect({left,y,right-left,27},ink(0x292c38,.92f*hoverFade_));
     label(left+10,y+18,chosen->label,12,ink(0xffffff,hoverFade_),1);
 }
 Control Interface::hit(float x,float y) const {

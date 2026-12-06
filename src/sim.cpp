@@ -770,6 +770,7 @@ void Game::complete(Request r) {
     }
     if(communal_ && r.action==A::Letter && credits_>0) {--credits_;log(Kind::PostedLetter,r,1);}
     if(balanced_) balanceActivity(r.action);
+    if(encounters_.used && r.action==A::Exercise) ++encounters_.strength;
     log(Kind::Completed,r,choreography_ && tableMeal(r.action) ? 1 : 0);
     markPractice(r.action);
 }
@@ -1120,8 +1121,11 @@ void Game::step() {
     if(!actionQueue_.empty()) updateActionQueue();
     updateTask();
     updateVisit();
+    if(encounters_.trainingEnd) updateTraining();
     if(tick_%minuteSteps()==0) {
         updateBody();
+        if(plan_.enabled && !plan_.live) updateCrew();
+        if(field_.enabled) fieldMinute();
         if(deathSentence_) {
             const auto minutes=(sentenceSteps()-tick_)/minuteSteps();
             if(minutes==60 || minutes==15) {
@@ -1140,10 +1144,13 @@ void Game::step() {
         return;
     }
     if(!health_) finish(Phase::Dead);
+    else if(encounters_.maze && field_.clock.enabled) districtBeat();
+    else if(encounters_.maze && encounters_.duel<0 && tick_-encounters_.lastBeat>=(plan_.live ? std::max(17,37-fieldSecurity()) : 36)) mazeTurn(4);
     else if(escapeRoute_>=0) resolveEscape();
     if(phase_==Phase::Playing && tick_>=sentenceSteps()) { escapeRoute_=-1; finish(Phase::Released); }
 }
 void Game::finish(Phase result) {
+    if(plan_.live) {if(field_.enabled && result!=Phase::Escaped) observeField();settleCrew(result==Phase::Escaped);plan_.live=false;}
     ending_={tick_,Death::None,visit_.stage,view_};
     if(result==Phase::Executed) ending_.death=Death::Execution;
     if(result==Phase::Dead) {
@@ -1488,6 +1495,7 @@ std::string Game::report() const {
     std::ostringstream out;
     out<<(phase_==Phase::Executed ? "EXECUTION REPORT" : phase_==Phase::Escaped ? "ESCAPE REPORT" : phase_==Phase::Dead ? "DEATH REPORT" : (phase_==Phase::Released ? "CLOSING REPORT" : "DUTY REPORT"))
         <<"\nEli Mercer\n"<<clock()<<"\n\n";
+    if(plan_.enabled && plan_.runs && phase_==Phase::Escaped) out<<plan_.notice<<"\n\n";
     const auto lastTreatment=std::find_if(events_.rbegin(),events_.rend(),[](const Event& e){
         return e.kind==Kind::Treated;
     });
@@ -1585,13 +1593,16 @@ void Game::save(const std::filesystem::path& path) const {
     const auto staging=std::filesystem::path(path).concat(".tmp");
     std::ofstream file(staging,std::ios::binary|std::ios::trunc);
     if(!file) throw std::runtime_error("Could not open the save file for writing.");
-    file<<(operations_ ? "WINDOW-DIARY 15\n" : community_ ? "WINDOW-DIARY 11\n" : communal_ ? "WINDOW-DIARY 10\n" :
+    file<<(operations_ ? "WINDOW-DIARY 23\n" : community_ ? "WINDOW-DIARY 11\n" : communal_ ? "WINDOW-DIARY 10\n" :
         enterprise_ ? "WINDOW-DIARY 9\n" : balanced_ ? "WINDOW-DIARY 8\n" : renovations_ ? "WINDOW-DIARY 7\n" : "WINDOW-DIARY 6\n");
     file<<classic_<<' '<<packed_<<' '<<(community_ ? initialDeathSentence_ : deathSentence_)<<' '
         <<expanded_<<' '<<choreography_<<' '<<progressive_<<' '<<initialLevel_;
     if(operations_) file<<' '<<dailyFormLimits_;
     file<<'\n'<<seed_<<' '<<initialDays_<<' '<<tick_<<' '<<static_cast<int>(phase_)<<' '<<input_.size()<<'\n';
-    for(auto input:input_) file<<input.tick<<' '<<(input.command ? "input" : info(input.action).id)<<' '<<input.command<<' '<<input.argument<<'\n';
+    for(const auto& input:input_) {file<<input.tick<<' '<<(input.command ? "input" : info(input.action).id)<<' '<<input.command<<' '<<input.argument;
+        if(input.command==36) file<<' '<<input.payload;
+        file<<'\n';
+    }
     if(community_) file<<"CHECK "<<digest()<<'\n';
     file.close();
     if(!file) throw std::runtime_error("Could not write the complete save file.");
@@ -1607,7 +1618,7 @@ SaveInfo Game::inspectSave(const std::filesystem::path& path) {
        versionText.find_first_not_of("0123456789")!=std::string::npos)
         throw std::runtime_error("Unknown save version");
     const int version=std::stoi(versionText);
-    if(version<1 || version>15) throw std::runtime_error("Unknown save version");
+    if(version<1 || version>23) throw std::runtime_error("Unknown save version");
     bool classic=version==1;
     if(version>=2) {
         std::string options;
@@ -1632,7 +1643,14 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
     std::getline(file,signature);
     unsigned seed{}; int days{}, phase{};
     Tick tick{}; std::size_t count{};
-    const bool version15=signature=="WINDOW-DIARY 15";
+    const bool version23=signature=="WINDOW-DIARY 23";
+    const bool version21=version23 || signature=="WINDOW-DIARY 22" || signature=="WINDOW-DIARY 21";
+    const bool version20=version21 || signature=="WINDOW-DIARY 20";
+    const bool version19=version20 || signature=="WINDOW-DIARY 19";
+    const bool version18=version19 || signature=="WINDOW-DIARY 18";
+    const bool version17=version18 || signature=="WINDOW-DIARY 17";
+    const bool version16=version17 || signature=="WINDOW-DIARY 16";
+    const bool version15=version16 || signature=="WINDOW-DIARY 15";
     const bool version14=version15 || signature=="WINDOW-DIARY 14";
     const bool version13=version14 || signature=="WINDOW-DIARY 13";
     const bool version12=version13 || signature=="WINDOW-DIARY 12";
@@ -1670,7 +1688,7 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
         if(!(file>>at>>id) || at<last || at>tick) throw std::runtime_error("The save has an invalid action time.");
         const auto a=std::find_if(actions.begin(),actions.end(),[&](const auto& item){return item.id==id;});
         int command=0, argument=0;
-        if(extended && (!(file>>command>>argument) || command<0 || command>(version15 ? 31 : version14 ? 29 : version12 ? 23 : version11 ? 21 : version10 ? 19 : version9 ? 14 : version7 ? 8 : version6 ? 7 : 6))) throw std::runtime_error("Invalid saved command.");
+        if(extended && (!(file>>command>>argument) || command<0 || command>(version21 ? 37 : version20 ? 36 : version19 ? 35 : version18 ? 34 : version17 ? 33 : version16 ? 32 : version15 ? 31 : version14 ? 29 : version12 ? 23 : version11 ? 21 : version10 ? 19 : version9 ? 14 : version7 ? 8 : version6 ? 7 : 6))) throw std::runtime_error("Invalid saved command.");
         if(!command && a==actions.end()) throw std::runtime_error("The save has an unknown action.");
         game.advance(at-last);
         if(game.phase()!=Phase::Playing) throw std::runtime_error("The save has actions after its ending.");
@@ -1708,6 +1726,15 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
         else if(command==29 && argument==0) game.refuseWorkCall();
         else if(command==30 && argument==0) game.enableRegistrationRounds();
         else if(command==31 && (argument==0 || argument==1)) game.finishRegistrationVisit(argument==1);
+        else if(command==32) game.encounter(argument);
+        else if(command==33) game.planAction(argument);
+        else if(command==34) game.fieldAction(argument);
+        else if(command==35) game.exchangeDeal(argument);
+        else if(command==36) {
+            std::string terms;std::getline(file,terms);
+            game.proposeTrade(argument,TradeBasket::decode(terms));
+        }
+        else if(command==37 && (argument!=-2 || version23)) game.socialAction(argument);
         else if(command!=0) throw std::runtime_error("Invalid saved command argument.");
         else game.request(static_cast<A>(a-actions.begin()));
         if(game.input().size()!=i+1) throw std::runtime_error("A saved command was invalid at this point in the sentence.");
@@ -1729,6 +1756,71 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
 std::uint64_t Game::digest() const {
     std::uint64_t hash=0xcbf29ce484222325ull;
     auto add=[&](std::uint64_t value){hash=(hash^value)*0x100000001b3ull;};
+    if(field_.clock.enabled) {
+        const auto& d=field_.clock;add(22);add(d.offence);add(d.reported);add(d.direction);add(d.previous);add(d.renovatedDay);add(d.strikeAt);add(d.opponentAt);
+        for(int n:d.edition) add(n);
+        for(auto& row:d.changes) for(int n:row) add(n);
+        for(auto& person:d.walkers) for(auto& walk:person) {add(walk.generation);add(walk.cell);for(int n:walk.notes) add(n);}
+    }
+    if(socialLife_.occasionalBids) add(23);
+    if(socialLife_.enabled) {
+        const auto& s=socialLife_;add(21);add(s.caller);add(s.callerGeneration);add(s.requested);add(s.chatActor);add(s.topic);
+        add(int(s.place));add(int(s.stage));add(s.approached);add(s.nextOffer);add(s.returnAt);add(s.returnActor);add(int(s.returnPlace));
+        for(auto c:s.opening) add(c);
+        for(auto c:s.bid.encode()) add(c);
+        for(const auto& m:s.memory) {add(m.generation);add(m.pressure);add(m.visits);add(m.quietUntil);add(m.lastReward);for(int day:m.topicDay) add(day);}
+    }
+    if(trading_) {
+        add(trading_);
+        auto condition=[&](const FindCondition& stock) {
+            for(const auto& pieces:stock.pieces) {add(pieces.size());for(auto grade:pieces) add(grade);}
+        };
+        condition(field_.carriedCondition);condition(field_.haulCondition);condition(field_.reserveCondition);
+        for(const auto& contact:field_.gifts) condition(contact.condition);
+    }
+    if(field_.enabled) {
+        const auto& f=field_;add(f.enabled);add(f.survey);add(f.surveyDraft);add(f.noticed);add(f.payout);add(f.ledgerOpen);add(f.meeting);
+        for(int v:{f.revision,f.heat,f.deploymentHeat,f.fund,f.reserveWeight,f.visitDay,f.totalValue,f.kindBefore,f.meetingSite}) add(v);
+        add(f.lastCheck);
+        for(const auto& map:f.maps) {add(map.width);add(map.height);for(char v:map.floor) add(v);for(auto v:map.chart) add(v);for(auto v:map.pins) add(v);for(auto v:map.spent) add(v);}
+        for(auto pair:f.stops) {add(pair[0]);add(pair[1]);}
+        for(auto v:f.haul) add(v);
+        for(auto v:f.collectibles) add(v);
+        for(auto v:f.reserve) add(v);
+        for(auto v:f.present) add(v);
+        for(const auto& m:f.members) {for(int v:{m.generation,m.briefed,m.weight,m.errand,m.earned,m.tripGeneration,m.lastLedgerDay}) add(v);add(m.invited);add(m.reportAt);for(char c:m.pendingTip) add(c);}
+        for(const auto& g:f.gifts) {add(g.generation);for(int v:g.objects) add(v);for(auto v:g.clothes) {add(int(v.state));add(v.soil);}}
+        for(const auto& speaker:f.voiceUses) for(unsigned n:speaker) add(n);
+        for(char c:f.report) add(c);
+        for(char c:f.said) add(c);
+    }
+    if(plan_.enabled) {
+        const auto& p=plan_;add(p.enabled);add(p.live);add(p.loud);add(p.random);add(p.nextPetition);
+        for(int v:{p.kind,p.method,p.leader,p.runs,p.width,p.height,p.exit,p.assignedTask}) add(v);
+        for(int n:p.shared) add(n);
+        for(const auto& m:p.members) {
+            for(int n:{m.generation,m.role,m.pendingRole,m.request,m.cell,m.state,m.goal}) add(n);
+            add(m.review);for(int n:m.kit) add(n);
+        }
+        for(char t:p.tiles) add(t);
+        for(auto n:p.seen) add(n);
+        for(auto n:p.visible) add(n);
+    }
+    if(encounters_.used) {
+        const auto& e=encounters_;
+        for(int n:{e.cell,e.turn,e.seals,e.shields,e.duel,e.rivalHP,e.round,e.guardIndex,e.strength,e.charges,e.trainingStation,e.cellEquipment,e.damageDealt,e.trainingPlace}) add(n);
+        add(e.trainingStart);add(e.trainingEnd);add(e.lastBeat);add(e.maze);
+        for(int i=0;i<(plan_.enabled ? guardCount : 3);++i) {
+            const auto& guard=e.guards[i];
+            for(int n:{guard.cell,guard.heading,guard.alert,guard.target,guard.waiting,guard.actor}) add(n);
+        }
+        for(int n:e.trail) add(n);
+        for(int n:e.crew) add(n);
+        for(int n:e.proven) add(n);
+        for(int n:e.gear) add(n);
+        for(int n:e.vendorGeneration) add(n);
+        for(auto& vendor:e.sold) for(int n:vendor) add(n);
+    }
     add(days_); add(escapeRoute_); add(nextEscape_); add(packed_); add(credits_); add(outfit_); add(bladder_); add(bowel_); add(shift_.round); add(shift_.cursor); add(shift_.value);
     for(auto n:inventory_) add(n);
     add(communal_); if(communal_) {

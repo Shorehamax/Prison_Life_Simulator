@@ -11,6 +11,8 @@
 #include <fstream>
 #include <iostream>
 #include <random>
+#include <queue>
+#include <set>
 #include <stdexcept>
 #include <sstream>
 #include <thread>
@@ -85,6 +87,8 @@ struct Session {
         fixedSeed(o.seed), game(writing,seed(),1), interface(o.assets), scene(o.assets), data(o.data), admissionLevel(readAdmissionLevel(data/"admission.wd")) {
         game=Game(writing,game.seed(),1,false,true,true,true,admissionLevel,true,true,true,true,true,true,true);
         autoEnabled=!o.smoke;
+        std::ifstream musicPref(data/"music.cfg");int off=0;
+        if(musicPref>>off) screen.musicMuted=off==1;
         refreshSaves();
     }
     std::shared_ptr<Writing> writing;
@@ -94,6 +98,9 @@ struct Session {
     Scene scene;
     Frame frame;
     Screen screen;
+    Audio* playback{};
+    void sound(Sound cue) {if(playback && !screen.muted) playback->cue(cue);}
+    TapePlayback tape() const {return {screen.panel==Panel::Tutorial,screen.tutorialPaused,screen.tutorialScrubbing,screen.tutorialRate,screen.tutorialTime,screen.tutorialSeek};}
     Camera camera;
     std::filesystem::path data, nextScreenshot;
     float cursorX{},cursorY{},story{},endTime{};
@@ -169,6 +176,7 @@ struct Session {
         game=std::move(restored);
         if(useRefinedServices && !screen.legacyControls) game.enableRefinedServices();
         if(useRegistrationRounds && !screen.legacyControls) game.enableRegistrationRounds();
+        if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));}
         lastMenuTurn=-1;shownRegistration=-1;screen.formDay=-1;
         screen.dayChoice=game.days();screen.daysText=std::to_string(screen.dayChoice);screen.packed=game.property();
         screen.deathSentence=game.deathSentence();screen.panel=Panel::None;screen.scroll=0;
@@ -190,8 +198,15 @@ struct Session {
             case CommunityAction::AskInfo: argument=screen.topic*16+(mode==1 ? 0 : screen.offerPrice);break;
             case CommunityAction::AskInfoForItem: argument=screen.topic*16+screen.good;break;
             case CommunityAction::Buy: case CommunityAction::Offer:
-                argument=screen.good*16+(mode==1 ? 0 : screen.offerPrice);break;
-            case CommunityAction::TakeFrom: argument=screen.good;break;
+                argument=(mode==2 ? screen.wanted : screen.good)*16+(mode==1 ? 0 : screen.offerPrice);break;
+            case CommunityAction::TakeFrom: {
+                argument=mode==2 ? screen.wanted : screen.good;
+                if(mode==3) {
+                    auto items=game.exchangeOptions(actor,false);argument=screen.dealWant;
+                    if((argument==Game::exchangeEmpty || std::ranges::find(items,argument)==items.end()) && items.size()>1) argument=items[1];
+                }
+                break;
+            }
             case CommunityAction::Invite: argument=mode;break;
             case CommunityAction::Accept: case CommunityAction::Decline: actor=game.invitation().actor;break;
             case CommunityAction::Answer:
@@ -292,16 +307,20 @@ struct Session {
 
     void notice(std::string words) { screen.notice=std::move(words); }
     void newGame(int days) {
-        const bool motion=screen.reduced, muted=screen.muted, audioAvailable=screen.audioAvailable, specs=screen.devSpecs, legacyControls=screen.legacyControls;
-        screen={};screen.devSpecs=specs;screen.legacyControls=legacyControls;interface.dismissWorldMenu(); if(useEnterprise && !useCommunity) screen.panel=useCommunal ? Panel::Daily : Panel::Schedule; screen.dayChoice=days; screen.daysText=std::to_string(days); screen.reduced=motion; screen.muted=muted; screen.audioAvailable=audioAvailable;
+        const bool motion=screen.reduced, musicMuted=screen.musicMuted, muted=screen.muted, audioAvailable=screen.audioAvailable, specs=screen.devSpecs, legacyControls=screen.legacyControls;
+        screen={};screen.musicMuted=musicMuted;screen.devSpecs=specs;screen.legacyControls=legacyControls;interface.dismissWorldMenu(); if(useEnterprise && !useCommunity) screen.panel=useCommunal ? Panel::Daily : Panel::Schedule; screen.dayChoice=days; screen.daysText=std::to_string(days); screen.reduced=motion; screen.muted=muted; screen.audioAvailable=audioAvailable;
         camera.reset(); camera.reducedMotion=motion;
         game=Game(writing,seed(),days,false,true,true,true,admissionLevel,useRenovations,useRenovations,useEnterprise,useCommunal,useCommunity,useOperations,!screen.legacyControls);
         story=0; endTime=0; remainder=0; postedWeek=0; readPlan=0;lastMenuTurn=-1;shownRegistration=-1;autoSavedAt=0;refreshSaves();
     }
     void open(Panel p) {
         screen.noticePause=false;
+        if(p==Panel::People) {
+            screen.dealOffer=screen.dealWant=Game::exchangeEmpty;screen.dealDraft={};
+            screen.dealCounter.reset();screen.incomingBid=false;screen.dealPages={};screen.dealReply.clear();
+        }
         screen.panel=screen.panel==p ? Panel::None : p;
-        screen.scroll=0;
+        screen.scroll=0;screen.focus=-1;
     }
     void openLocker(int tab) {
         screen.lockerTab=tab;screen.lockerItem=-1;screen.lockerPage=0;
@@ -357,9 +376,12 @@ struct Session {
     }
     void showDiningMenu(bool extras) {
         if(!game.refinedServices() || game.publicPlace()!=PublicPlace::Dining) return;
-        screen.extrasMenu=extras;screen.dishes={-1,-1,-1};screen.scroll=0;
+        screen.extrasMenu=extras;screen.dishes={-1,-1,-1};screen.scroll=0;screen.focus=-1;
         screen.panel=Panel::CanteenMenu;
         if(!extras) lastMenuTurn=game.diningTray().ready;
+    }
+    bool diningMenuDue() const {
+        return game.awaitingDiningTray() && game.diningTray().ready!=lastMenuTurn && game.workCall().job<0;
     }
     void submit(ActivityOrder order) {
         if(screen.noticePause) return;
@@ -368,10 +390,25 @@ struct Session {
         notice(std::move(reason));
     }
     void handle(Control c) {
+        if(c.command!=Command::None && c.command!=Command::Encounter && c.command!=Command::TutorialShuttle && c.command!=Command::TutorialSkip)
+            sound(Sound::Click);
+        if(game.field().ledgerOpen && ((screen.panel==Panel::PlanBoard && screen.planTab==2) || screen.panel==Panel::TeamLocker || screen.panel==Panel::Field) &&
+            (c.command==Command::ClosePanel || (c.command==Command::PlanTab && c.argument!=2) || c.command==Command::SessionMenu || c.command==Command::Save || c.command==Command::Load))
+            game.fieldAction(fieldCode(FieldAction::Ledger));
+        if(game.field().meeting && screen.panel==Panel::Field && (c.command==Command::ClosePanel || c.command==Command::SessionMenu))
+            game.fieldAction(fieldCode(FieldAction::CloseMeeting));
         if(game.operations() && !screen.legacyControls && c.command!=Command::WorldObject &&
             c.command!=Command::MenuScroll && c.command!=Command::Switch && c.command!=Command::WorkInput &&
             c.command!=Command::RemoveQueuedActivity && c.command!=Command::Stop)
             interface.dismissWorldMenu();
+        if(screen.panel==Panel::People && (c.command==Command::ClosePanel || c.command==Command::PeopleTab || c.command==Command::SessionMenu)) {
+            if(screen.incomingBid) {
+                game.socialAction(Game::socialCode(screen.inmate,Game::SocialMove::PassOffer));
+                screen.incomingBid=false;screen.dealCounter.reset();screen.dealDraft={};
+            }
+            if(screen.peopleTab==7 && game.socialLife().chatActor==screen.inmate)
+                game.socialAction(Game::socialCode(screen.inmate,Game::SocialMove::Leave));
+        }
         if(c.command!=Command::ChooseDays) screen.editDays=false;
         if(c.command!=Command::EditEstimate) screen.editEstimate=false;
         switch(c.command) {
@@ -400,6 +437,7 @@ struct Session {
                     }
                     game=Game(writing,game.seed(),days,false,true,true,true,admissionLevel,useRenovations,useRenovations,useEnterprise,useCommunal,useCommunity,useOperations,!screen.legacyControls); game.setProperty(screen.packed); game.setDeathSentence(screen.deathSentence);
                     screen.dayChoice=days; game.begin();
+                    if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));}
                     if(useRefinedServices && !screen.legacyControls) game.enableRefinedServices();
                     if(useRegistrationRounds && !screen.legacyControls) game.enableRegistrationRounds();
                     screen.paused=false;
@@ -409,11 +447,13 @@ struct Session {
             case Command::Decision:
                 if(!screen.paused) {game.decideEscape(c.argument); screen.notice.clear();}
                 break;
-            case Command::WorkInput: if(!screen.paused) game.workChoice(c.argument); break;
-            case Command::Switch: if(!screen.paused) game.switchRoom(c.argument); break;
+            case Command::WorkInput: if(!screen.paused && game.atWork()) {game.workChoice(c.argument);sound(Sound::Tool);} break;
+            case Command::Switch: if(!screen.paused) {game.switchRoom(c.argument);sound(c.argument==0 ? Sound::Latch : c.argument==3 || c.argument==4 ? Sound::Fabric : Sound::Switch);} break;
             case Command::Tutorial:
                 if(game.phase()==Phase::Ready) {
-                    screen.panel=Panel::Tutorial;screen.tutorialTime=0;screen.tutorialPaused=false;screen.focus=-1;
+                    sound(Sound::Television);screen.panel=Panel::Tutorial;
+                    screen.tutorialTime=0;screen.tutorialRate=1;screen.tutorialPaused=false;
+                    screen.tutorialScrubbing=false;screen.editDays=false;screen.focus=-1;drag=false;
                 }
                 break;
             case Command::TutorialPlay:
@@ -421,11 +461,23 @@ struct Session {
                     if(screen.tutorialTime>=tutorialBeats.back()) {
                         screen.tutorialTime=0;screen.tutorialPaused=false;
                     } else screen.tutorialPaused=!screen.tutorialPaused;
+                    screen.tutorialRate=1;
                 }
                 break;
-            case Command::TutorialSeek:
-                if(screen.panel==Panel::Tutorial && c.argument>=0 && c.argument<int(tutorialBeats.size())-1)
-                    screen.tutorialTime=tutorialBeats[c.argument];
+            case Command::TutorialShuttle:
+                if(screen.panel==Panel::Tutorial) {
+                    const int direction=c.argument<0 ? -1 : 1;
+                    sound(direction<0 ? Sound::Rewind : Sound::Forward);
+                    const int rate=screen.tutorialRate*direction;
+                    screen.tutorialRate=direction*(rate==2 ? 4 : rate==4 ? 8 : 2);
+                    screen.tutorialPaused=false;
+                }
+                break;
+            case Command::TutorialSkip:
+                ++screen.tutorialSeek;
+                sound(c.argument<0 ? Sound::Rewind : Sound::Forward);
+                if(screen.panel==Panel::Tutorial)
+                    screen.tutorialTime=std::clamp(screen.tutorialTime+c.argument,0.f,tutorialBeats.back());
                 break;
             case Command::WorkForm: showWorkForm();break;
             case Command::FormTab: screen.formTab=std::clamp(c.argument,0,1);screen.focus=-1;break;
@@ -525,14 +577,122 @@ struct Session {
             case Command::ShopCounter:
                 if(game.shopping()) {screen.shopPage=0;open(Panel::ShopCounter);}
                 break;
+            case Command::PlanBoard:
+                if(screen.panel==Panel::Locker && screen.lockerTab!=4 && game.publicPlace()==PublicPlace::Cell && !game.confined() && !game.atWork()) {
+                    screen.planTab=0;screen.planPerson=0;open(Panel::PlanBoard);
+                }
+                break;
+            case Command::TeamLocker:
+                if(game.plan().enabled && game.publicPlace()==PublicPlace::Common && !game.confined()) {
+                    screen.planTab=2;screen.planPerson=0;open(Panel::TeamLocker);
+                }
+                break;
+            case Command::PlanTab: screen.planTab=c.argument;break;
+            case Command::PlanKit: screen.planKit=c.argument;break;
+            case Command::PlanPerson: screen.planPerson=c.argument;break;
+            case Command::PlanOrder:
+                game.planAction(c.argument);
+                if(game.encounters().duel>=0) screen.panel=Panel::None;
+                break;
+            case Command::FieldOpen:
+                if(c.argument/64==3) screen.haulDeferred=false;
+                screen.fieldReply.clear();screen.fieldPage=c.argument/64;screen.fieldActor=c.argument%64;screen.fieldIndex=0;screen.fieldRecipient=0;
+                screen.panel=Panel::Field;break;
+            case Command::MapDistrict: screen.mapDistrict=c.argument;break;
+            case Command::FieldZoom: screen.mapWide=!screen.mapWide;break;
+            case Command::FieldIndex: screen.fieldIndex=std::max(0,c.argument);break;
+            case Command::FieldRecipient: screen.fieldRecipient=std::max(0,c.argument);break;
+            case Command::FieldDo: {
+                auto action=FieldAction(c.argument/4096);
+                game.fieldAction(c.argument);screen.fieldReply=game.field().said;
+                if(game.encounters().maze || game.encounters().duel>=0) {screen.panel=Panel::None;screen.paused=false;}
+                else if(game.field().payout && (!screen.haulDeferred || screen.fieldPage==3 || action==FieldAction::ComeHome)) {screen.haulDeferred=false;screen.fieldPage=3;screen.panel=Panel::Field;}
+                else if(action==FieldAction::Call && game.field().meeting) {screen.panel=Panel::Field;screen.fieldPage=0;screen.fieldIndex=0;}
+                else if(screen.panel==Panel::Field && (screen.fieldPage==3 || (action==FieldAction::Dismiss && !game.field().meeting))) screen.panel=Panel::None;
+                break;
+            }
+            case Command::PlanLaunch:
+                if(game.escapeBarrier().empty() && game.planBarrier().empty()) {
+                    game.attemptEscape(game.plan().method);
+                    game.encounter(encounterCode(EncounterAction::StartMaze));
+                    if(game.encounters().maze) {screen.panel=Panel::None;screen.paused=false;}
+                }
+                break;
+            case Command::DealOffer: screen.dealOffer=c.argument;break;
+            case Command::DealWant: screen.dealWant=c.argument;break;
+            case Command::DealCash: {
+                if(screen.dealCounter) break;
+                const bool mine=c.argument<4;
+                int& cash=mine ? screen.dealDraft.pay : screen.dealDraft.charge;
+                cash=std::clamp(cash+std::array{-1,1,5}.at(c.argument%4),0,mine ? game.credits() : 10000);
+                screen.dealReply.clear();break;
+            }
+            case Command::DealQuantity: {
+                if(screen.dealCounter) break;
+                const int id=c.argument/4;
+                const bool mine=(c.argument&2)==0;
+                auto& side=mine ? screen.dealDraft.give : screen.dealDraft.want;
+                auto& qty=side.at(id);
+                qty=std::clamp(qty+((c.argument&1) ? 1 : -1),0,game.exchangeStock(screen.inmate,id,mine));
+                const int row=int(std::count_if(side.begin(),side.begin()+id,[](int n){return n>0;}));
+                screen.dealPages[mine ? 0 : 1]=row/3;screen.dealReply.clear();break;
+            }
+            case Command::DealPage: screen.dealPages[c.argument%2]=c.argument/2;break;
+            case Command::SocialChoice:
+                game.socialAction(c.argument);screen.peopleTab=7;screen.focus=-1;
+                if(game.encounters().duel>=0) {screen.panel=Panel::None;sound(Sound::Swish);}
+                else if(game.socialLife().stage==Game::ChatStage::Closed) screen.peopleTab=4;
+                break;
+            case Command::BidReply:
+                if(c.argument==1 && screen.dealCounter) {
+                    screen.dealDraft=*screen.dealCounter;screen.dealCounter.reset();screen.dealPages={};
+                    // The caller asks without knowing Eli's inventory; his editable slip contains only goods he can deliver.
+                    for(int id=0;id<Game::exchangeEmpty;++id)
+                        screen.dealDraft.give[id]=std::min(screen.dealDraft.give[id],game.exchangeStock(screen.inmate,id,true));
+                    screen.dealReply="Offer different terms, then send them for consideration.";
+                } else if(c.argument==0) {
+                    game.socialAction(Game::socialCode(screen.inmate,Game::SocialMove::PassOffer));
+                    screen.incomingBid=false;screen.dealDraft={};screen.dealCounter.reset();screen.panel=Panel::None;
+                }
+                break;
+            case Command::DealDecline: screen.dealCounter.reset();screen.dealReply="Back to your original terms.";break;
+            case Command::DealSubmit: {
+                const auto terms=screen.dealCounter.value_or(screen.dealDraft);
+                if(screen.incomingBid && screen.dealCounter) {
+                    bool missing=false;
+                    for(int id=0;id<Game::exchangeEmpty;++id) if(terms.give[id]>game.exchangeStock(screen.inmate,id,true)) {
+                        screen.dealReply="You don't have enough "+game.exchangeLabel(id)+" available. You can offer something else.";
+                        missing=true;break;
+                    }
+                    if(missing) break;
+                }
+                auto reply=game.proposeTrade(screen.inmate,terms);
+                screen.dealReply=reply.words;screen.dealCounter=reply.counter;screen.dealPages={};
+                if(screen.incomingBid && !reply.accepted && !reply.counter && screen.dealDraft.encode()==game.socialLife().bid.encode())
+                    screen.dealCounter=game.socialLife().bid;
+                if(reply.accepted) screen.incomingBid=false;
+                if(reply.accepted) screen.dealDraft={};
+                break;
+            }
+            case Command::SetWanted: screen.wanted=(c.argument+int(Goods::Count))%int(Goods::Count);break;
+            case Command::Encounter: {
+                const auto action=EncounterAction(c.argument/16384);const int value=c.argument%16384;
+                int before=game.encounters().cell,round=game.encounters().round,duel=game.encounters().duel;
+                game.encounter(c.argument);
+                if(action==EncounterAction::Round && duel>=0 && (round!=game.encounters().round || duel!=game.encounters().duel))
+                    sound(value==3 ? Sound::Scuff : value==1 || value==10 ? Sound::Block : value>=4 && value<=8 ? Sound::Clack : Sound::Hit);
+                else if(action==EncounterAction::Move && before!=game.encounters().cell) sound(Sound::Step);
+                else if(action==EncounterAction::Fight && game.encounters().duel>=0) sound(Sound::Swish);
+                else if(action!=EncounterAction::Move) sound(Sound::Click);
+                if(game.encounters().duel>=0 || ended(game)) screen.panel=Panel::None;
+                screen.focus=-1;
+                break;
+            }
             case Command::PersonMenu: {
                 if(screen.paused || screen.noticePause) {notice("Resume to speak with this person.");break;}
-                screen.inmate=c.argument/16;
-                const int option=c.argument%16;
-                if(option<4) {screen.peopleTab=option;open(Panel::People);}
-                else {
-                    constexpr std::array actions{CommunityAction::Talk,CommunityAction::Accept,CommunityAction::Decline,CommunityAction::Sport};
-                    if(option<=7) contact(actions[option-4],0);
+                const auto people=game.scenePeople();
+                if(std::ranges::find(people,c.argument)!=people.end()) {
+                    screen.inmate=c.argument;screen.peopleTab=4;open(Panel::People);
                 }
                 break;
             }
@@ -679,7 +839,7 @@ struct Session {
             case Command::Commit:
                 if(screen.paused) notice("Resume to begin the attempt.");
                 else if(game.escapeBarrier().empty() && screen.route>=0) {
-                    game.attemptEscape(screen.route); screen.panel=Panel::None; screen.route=-1; notice("The attempt is underway.");
+                    game.attemptEscape(screen.route); if(!screen.legacyControls) game.encounter(encounterCode(EncounterAction::StartMaze)); screen.panel=Panel::None; screen.route=-1; notice("The attempt is underway.");
                 }
                 break;
             case Command::Action:
@@ -703,7 +863,7 @@ struct Session {
                 screen.speed=c.argument;
                 break;
             case Command::Pause:
-                if(game.phase()==Phase::Playing) screen.paused=!screen.paused;
+                if(game.phase()==Phase::Playing && !screen.popupOpen()) screen.paused=!screen.paused;
                 break;
             case Command::Tab: screen.group=c.argument; screen.activityPage=0; screen.focus=-1; break;
             case Command::Log: open(Panel::Log); break;
@@ -712,8 +872,9 @@ struct Session {
                 break;
             case Command::Report: if(!ended(game)) break; screen.panel=Panel::Report; screen.scroll=0; break;
             case Command::ClosePanel:
+                if(screen.panel==Panel::Field && screen.fieldPage==3 && game.field().payout) screen.haulDeferred=true;
                 if(screen.panel==Panel::WorkForm) game.finishRegistrationVisit(false);
-                screen.panel=Panel::None;screen.noticePause=false;break;
+                screen.panel=Panel::None;screen.noticePause=false;screen.tutorialScrubbing=false;break;
             case Command::Help: open(Panel::Help); break;
             case Command::Restart: autosave(true);newGame(std::clamp(screen.dayChoice,1,9999)); break;
             case Command::OrbitHome: camera.reset(); screen.cameraClose=false; break;
@@ -722,6 +883,12 @@ struct Session {
             case Command::Motion:
                 screen.reduced=!screen.reduced; camera.reducedMotion=screen.reduced;
                 break;
+            case Command::Music: {
+                screen.musicMuted=!screen.musicMuted;
+                std::error_code error;std::filesystem::create_directories(data,error);
+                if(!error) {std::ofstream out(data/"music.cfg");out<<int(screen.musicMuted)<<'\n';}
+                break;
+            }
             case Command::Sound: screen.muted=!screen.muted; break;
             case Command::Save:
                 if(game.phase()==Phase::Ready) notice("Begin a sentence before saving.");
@@ -743,7 +910,9 @@ struct Session {
             case Command::People:
                 if(game.hasCompany()) {if(game.inCorner()) screen.inmate=game.cornerGuest();open(Panel::People);}
                 break;
-            case Command::PeopleTab: screen.peopleTab=std::clamp(c.argument,0,3);break;
+            case Command::PeopleTab:
+                if(screen.peopleTab==4 && c.argument==0 && !screen.legacyControls) contact(CommunityAction::Talk,0);
+                screen.peopleTab=std::clamp(c.argument,0,7);screen.focus=-1;break;
             case Command::ChooseTopic: screen.topic=std::clamp(c.argument,0,int(infoNames.size())-1);break;
             case Command::ChooseGood: screen.good=std::clamp(c.argument,0,int(Goods::Count)-1);break;
             case Command::OfferPrice: screen.offerPrice=std::clamp(screen.offerPrice+c.argument,0,15);break;
@@ -783,19 +952,34 @@ struct Session {
     }
     void clock(double elapsed) {
         if(screen.panel==Panel::Tutorial) {
-            if(!screen.tutorialPaused)
-                screen.tutorialTime=std::min(tutorialBeats.back(),screen.tutorialTime+float(elapsed));
+            if(!screen.tutorialPaused && !screen.tutorialScrubbing && elapsed>0) {
+                screen.tutorialTime=std::clamp(screen.tutorialTime+float(elapsed)*screen.tutorialRate,0.f,tutorialBeats.back());
+                if(screen.tutorialTime==0 || screen.tutorialTime==tutorialBeats.back()) {
+                    screen.tutorialRate=1;
+                    screen.tutorialPaused=true;
+                }
+            }
             return;
         }
         if(ended(game)) { if(autoSavedAt!=game.tick()) autosave(true);endTime+=static_cast<float>(elapsed); return; }
         if(game.phase()!=Phase::Playing) { story+=static_cast<float>(elapsed); return; }
-        if(showRegistrationIfDue() || screen.panel==Panel::WorkForm) {
+        if(!game.field().payout) screen.haulDeferred=false;
+        if(game.field().payout && !screen.haulDeferred && game.encounters().duel<0 && screen.panel==Panel::None) {
+            screen.fieldPage=3;screen.panel=Panel::Field;screen.fieldIndex=screen.fieldRecipient=0;
+        }
+        if(!game.encounters().maze && game.encounters().duel<0 && (!game.field().payout || screen.haulDeferred) && showRegistrationIfDue()) {
             remainder=0;story+=static_cast<float>(elapsed);return;
         }
-        if(screen.panel==Panel::None && game.awaitingDiningTray() && game.diningTray().ready!=lastMenuTurn &&
-            game.workCall().job<0) showDiningMenu(false);
-        if(screen.paused || screen.noticePause || screen.panel==Panel::Console || screen.panel==Panel::SaveMenu ||
-            screen.panel==Panel::LoadMenu || (screen.panel==Panel::CanteenMenu && !screen.extrasMenu)) return;
+        if(!game.encounters().maze && game.encounters().duel<0 && screen.panel==Panel::None && diningMenuDue()) showDiningMenu(false);
+        if(screen.paused || screen.popupOpen() || (game.encounters().duel>=0 && !(game.field().clock.enabled && game.encounters().maze))) return;
+        if(game.field().ledgerOpen) game.fieldAction(fieldCode(FieldAction::Ledger));
+        if(game.field().meeting) game.fieldAction(fieldCode(FieldAction::CloseMeeting));
+        if(!screen.legacyControls && game.field().enabled && !game.trading()) game.exchangeDeal(-1);
+        if(!screen.legacyControls && game.plan().enabled && !game.field().enabled && !game.plan().live)
+            game.fieldAction(fieldCode(FieldAction::Enable));
+        if(!screen.legacyControls && game.trading() && !game.socialLife().occasionalBids) game.socialAction(-2);
+        if(!screen.legacyControls && game.socialLife().enabled && !game.field().clock.enabled && !game.plan().live)
+            game.fieldAction(fieldCode(FieldAction::LiveClock));
         const auto stage=game.shift().stage;
         const bool walking=stage==ShiftStage::Departing || stage==ShiftStage::Returning;
         const bool directCare=game.choreography() && stationFor(game.current().request.action).fixture!=Fixture::None;
@@ -814,8 +998,8 @@ struct Session {
         const bool escorted=walking && game.shiftEscort()>=0;
         const auto registrationStage=game.registrationRound().stage;
         const bool officerWalking=registrationStage==RegistrationStage::Approaching || registrationStage==RegistrationStage::Leaving;
-        const int speed=game.theft().item>=0 || game.workCall().job>=0 || game.needsDiningTable() ? 1 :
-            directCare || movingWorkProp || sceneTransition || diningWalk || escorted || officerWalking ? std::min(screen.speed,2) :
+        const int speed=game.encounters().maze || game.theft().item>=0 || game.workCall().job>=0 || game.needsDiningTable() ? 1 :
+            directCare || movingWorkProp || sceneTransition || diningWalk || game.socialLife().caller>=0 || escorted || officerWalking ? std::min(screen.speed,2) :
             walking || routineMotion ? std::min(screen.speed,4) : screen.speed;
         remainder+=elapsed*speed*stepsPerSecond;
         auto steps=static_cast<Tick>(remainder);
@@ -823,30 +1007,41 @@ struct Session {
         if(noticeAt>game.tick()) steps=std::min(steps,noticeAt-game.tick());
         const auto registrationAt=game.registrationBoundary();
         if(registrationAt>game.tick()) steps=std::min(steps,registrationAt-game.tick());
-        game.advance(steps);
-        if(showRegistrationIfDue()) {
+        if(game.refinedServices() && game.mealQueued()) {
+            const auto target=game.tick()+steps;
+            // Stop on the step that reaches the counter, even when the clock is accelerated.
+            while(game.tick()<target && game.mealQueued() && game.phase()==Phase::Playing) game.step();
+            if(!diningMenuDue()) game.advance(target-game.tick());
+        } else game.advance(steps);
+        if(!game.field().payout) screen.haulDeferred=false;
+        if(game.field().payout && !screen.haulDeferred && game.encounters().duel<0 && screen.panel==Panel::None) {
+            screen.fieldPage=3;screen.panel=Panel::Field;screen.fieldIndex=screen.fieldRecipient=0;
+        }
+        if(!game.encounters().maze && game.encounters().duel<0 && (!game.field().payout || screen.haulDeferred) && showRegistrationIfDue()) {
             remainder=0;story+=static_cast<float>(elapsed);autosave();return;
         }
-        if(screen.panel==Panel::CanteenMenu && (game.publicPlace()!=PublicPlace::Dining || game.workCall().job>=0))
-            screen.panel=Panel::None;
-        if(screen.panel==Panel::None && game.awaitingDiningTray() && game.diningTray().ready!=lastMenuTurn &&
-            game.workCall().job<0) showDiningMenu(false);
-        if(game.communal() && game.planPosted()>readPlan) {
+        if(!game.encounters().maze && game.communal() && game.planPosted()>readPlan) {
             readPlan=game.planPosted();screen.reviewDay=readPlan;screen.panel=Panel::Daily;
-            screen.noticePause=true;screen.bookingPage=0;screen.paperJob=-1;screen.scroll=0;screen.focus=-1;remainder=steps;
-        }
+            screen.noticePause=true;screen.bookingPage=0;screen.paperJob=-1;screen.scroll=0;screen.focus=-1;
+        } else if(diningMenuDue()) showDiningMenu(false);
+        showBidIfReady();
         retainUnlocks();
         autosave();
         if(game.enterprise() && !game.communal() && game.calendarDay()/7!=postedWeek) {
             postedWeek=game.calendarDay()/7;
             notice("Canteen hours posted for week "+std::to_string(postedWeek+1)+".");
         }
-        remainder-=steps;
+        remainder=screen.popupOpen() ? 0 : remainder-steps;
         story+=static_cast<float>(elapsed);
     }
     bool paint(Renderer& renderer,const std::filesystem::path& capture={}) {
         interface.compose(frame,game,screen,renderer.width(),renderer.height(),cursorX,cursorY,endTime,
             std::any_of(screen.saveSlots.begin(),screen.saveSlots.end(),[](const auto& slot){return !slot.empty();}));
+        if(screen.panel==Panel::Tutorial) {
+            frame.world.clear();
+            frame.interactions.clear();
+            return renderer.draw(frame,capture);
+        }
         camera.wideInterface=game.operations() && !screen.legacyControls;
         const float animation=ended(game) ? story+std::min(endTime,5.f) : story;
         scene.compose(frame,game,camera,static_cast<float>(remainder),animation,endTime);
@@ -854,11 +1049,87 @@ struct Session {
         interface.sceneMarkers(frame,game,screen,cursorX,cursorY,now);
         return renderer.draw(frame,capture);
     }
+    void showBidIfReady() {
+        const auto& life=game.socialLife();
+        if(screen.panel!=Panel::None || screen.legacyControls || !game.offerNearby() || game.tick()-life.approached<132 || game.visit().stage!=Stage::Idle) return;
+        open(Panel::People);screen.inmate=life.caller;screen.peopleTab=2;screen.incomingBid=true;
+        screen.dealDraft=life.bid;screen.dealCounter=life.bid;screen.dealReply=life.opening;
+        sound(Sound::Paper);
+    }
+    void movePointer(float x,float y) {
+        if(drag) camera.orbit(x-cursorX,y-cursorY);
+        cursorX=x;cursorY=y;
+        if(screen.tutorialScrubbing) {
+            float next=interface.tutorialSeekTime(x);
+            if(int(next/3)!=int(screen.tutorialTime/3)) sound(next<screen.tutorialTime ? Sound::Rewind : Sound::Forward);
+            screen.tutorialTime=next;
+        }
+    }
+    void nextFocus(bool backwards) {
+        const auto& controls=interface.controls();
+        int first=0,last=int(controls.size());
+        if(screen.panel!=Panel::None)
+            for(int i=0;i<last;++i) if(controls[i].command==Command::None) first=i+1;
+        int pos=screen.focus;
+        if(pos<first || pos>=last) pos=backwards ? last : first-1;
+        screen.focus=-1;
+        for(int n=first;n<last;++n) {
+            pos=first+(pos-first+(backwards ? -1 : 1)+(last-first))%(last-first);
+            if(controls[pos].command!=Command::None) {screen.focus=pos;break;}
+        }
+    }
+    void primaryPointer(bool pressed) {
+        if(!pressed) {
+            screen.tutorialScrubbing=false;
+            return;
+        }
+        screen.focus=-1;
+        const auto control=interface.hit(cursorX,cursorY);
+        if(screen.panel==Panel::Tutorial && control.command==Command::TutorialTimeline) {
+            sound(Sound::Seek);screen.tutorialScrubbing=true;
+            screen.tutorialTime=interface.tutorialSeekTime(cursorX);
+        } else handle(control);
+    }
 };
 
 void key(GLFWwindow* w,int key,int,int mode,int mods) {
-    if(mode!=GLFW_PRESS && mode!=GLFW_REPEAT) return;
     auto& s=*static_cast<Session*>(glfwGetWindowUserPointer(w));
+    if(mode==GLFW_RELEASE && s.game.field().clock.enabled && s.game.encounters().maze) {
+        const std::array keys{GLFW_KEY_W,GLFW_KEY_D,GLFW_KEY_S,GLFW_KEY_A};
+        const std::array arrows{GLFW_KEY_UP,GLFW_KEY_RIGHT,GLFW_KEY_DOWN,GLFW_KEY_LEFT};
+        int d=s.game.field().clock.direction;
+        if(d<4 && (keys[d]==key || arrows[d]==key)) s.handle({{},Command::Encounter,encounterCode(EncounterAction::Move,4)});
+    }
+    if(mode!=GLFW_PRESS && mode!=GLFW_REPEAT) return;
+    if(key==GLFW_KEY_F8 && mode==GLFW_PRESS) {s.handle({{},Command::Music});return;}
+    const auto& encounter=s.game.encounters();
+    if(s.game.phase()==Phase::Playing && s.screen.panel==Panel::None && encounter.maze && encounter.duel<0) {
+        int direction=-1;
+        if(key==GLFW_KEY_W || key==GLFW_KEY_UP) direction=0;
+        if(key==GLFW_KEY_D || key==GLFW_KEY_RIGHT) direction=1;
+        if(key==GLFW_KEY_S || key==GLFW_KEY_DOWN) direction=2;
+        if(key==GLFW_KEY_A || key==GLFW_KEY_LEFT) direction=3;
+        if(key==GLFW_KEY_SPACE) direction=4;
+        if(direction>=0) {s.handle({{},Command::Encounter,encounterCode(EncounterAction::Move,direction)});return;}
+    }
+    if(s.screen.panel==Panel::Tutorial && key!=GLFW_KEY_TAB && key!=GLFW_KEY_ENTER &&
+        key!=GLFW_KEY_KP_ENTER && key!=GLFW_KEY_F12) {
+        if(key==GLFW_KEY_LEFT || key==GLFW_KEY_RIGHT)
+            s.handle({{},Command::TutorialSkip,key==GLFW_KEY_LEFT ? -10 : 10});
+        else if(key==GLFW_KEY_HOME || key==GLFW_KEY_END)
+            s.handle({{},Command::TutorialSkip,key==GLFW_KEY_HOME ? -int(tutorialBeats.back()) : int(tutorialBeats.back())});
+        else if(mode==GLFW_PRESS) {
+            if(key==GLFW_KEY_SPACE || key==GLFW_KEY_K) s.handle({{},Command::TutorialPlay});
+            else if(key==GLFW_KEY_J || key==GLFW_KEY_L) s.handle({{},Command::TutorialShuttle,key==GLFW_KEY_J ? -1 : 1});
+            else if(key==GLFW_KEY_ESCAPE) s.handle({{},Command::ClosePanel});
+            else if(key==GLFW_KEY_M) s.handle({{},Command::Motion});
+        }
+        return;
+    }
+    if(s.screen.panel==Panel::None && s.game.phase()==Phase::Playing && (encounter.maze || encounter.duel>=0)) {
+        if(key==GLFW_KEY_ESCAPE) {s.handle({{},Command::SessionMenu});return;}
+        if(key!=GLFW_KEY_TAB && key!=GLFW_KEY_ENTER && key!=GLFW_KEY_KP_ENTER && key!=GLFW_KEY_F12 && key!=GLFW_KEY_GRAVE_ACCENT) return;
+    }
     if(key==GLFW_KEY_GRAVE_ACCENT && mode==GLFW_PRESS) {s.handle({{},Command::Console});return;}
     if(s.screen.panel==Panel::Console) {
         if(key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) s.handle({{},Command::ConsoleRun});
@@ -889,8 +1160,7 @@ void key(GLFWwindow* w,int key,int,int mode,int mods) {
         return;
     }
     if(key==GLFW_KEY_TAB) {
-        const auto n=static_cast<int>(s.interface.controls().size());
-        if(n) s.screen.focus=(s.screen.focus+(mods&GLFW_MOD_SHIFT ? n-1 : 1)+n)%n;
+        s.nextFocus((mods&GLFW_MOD_SHIFT)!=0);
         return;
     }
     if(key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) {
@@ -901,7 +1171,7 @@ void key(GLFWwindow* w,int key,int,int mode,int mods) {
     }
     switch(key) {
         case GLFW_KEY_ESCAPE: s.handle({{},Command::ClosePanel}); break;
-        case GLFW_KEY_SPACE: s.handle({{},s.screen.panel==Panel::Tutorial ? Command::TutorialPlay : Command::Pause}); break;
+        case GLFW_KEY_SPACE: s.handle({{},Command::Pause}); break;
         case GLFW_KEY_1: case GLFW_KEY_2: case GLFW_KEY_4:
             s.handle({{},Command::Speed,key-GLFW_KEY_0}); break;
         case GLFW_KEY_C: s.handle({{},Command::CloseCamera}); break;
@@ -927,16 +1197,13 @@ void cursor(GLFWwindow* w,double x,double y) {
     int a,b,c,d;
     glfwGetWindowSize(w,&a,&b); glfwGetFramebufferSize(w,&c,&d);
     const float xx=static_cast<float>(x*c/std::max(1,a)), yy=static_cast<float>(y*d/std::max(1,b));
-    if(s.drag) s.camera.orbit(xx-s.cursorX,yy-s.cursorY);
-    s.cursorX=xx; s.cursorY=yy;
+    s.movePointer(xx,yy);
 }
 void mouse(GLFWwindow* w,int button,int mode,int) {
     auto& s=*static_cast<Session*>(glfwGetWindowUserPointer(w));
-    if(button==GLFW_MOUSE_BUTTON_RIGHT) s.drag=mode==GLFW_PRESS && s.frame.viewport.contains(s.cursorX,s.cursorY);
-    if(button==GLFW_MOUSE_BUTTON_LEFT && mode==GLFW_PRESS) {
-        s.screen.focus=-1;
-        s.handle(s.interface.hit(s.cursorX,s.cursorY));
-    }
+    if(button==GLFW_MOUSE_BUTTON_RIGHT)
+        s.drag=mode==GLFW_PRESS && s.screen.panel!=Panel::Tutorial && s.frame.viewport.contains(s.cursorX,s.cursorY);
+    if(button==GLFW_MOUSE_BUTTON_LEFT) s.primaryPointer(mode==GLFW_PRESS);
 }
 void scroll(GLFWwindow* w,double,double y) {
     auto& s=*static_cast<Session*>(glfwGetWindowUserPointer(w));
@@ -953,19 +1220,64 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     // Hover checks drive framebuffer coordinates directly. Native pointer events can arrive after a resize.
     if(window) glfwSetCursorPosCallback(window,nullptr);
     auto require=[](bool condition,const char* message) { if(!condition) throw std::runtime_error(message); };
+    std::set<std::pair<int,int>> pointerChecks;
+    auto clickable=[&](const Control& c) {
+        const float scale=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+        for(float v:{.5f,.15f,.85f}) for(float u:{.5f,.15f,.85f}) {
+            const float px=(c.box.x+c.box.w*u)*scale,py=(c.box.y+c.box.h*v)*scale;
+            if(px<0 || py<0 || px>=renderer.width() || py>=renderer.height()) continue;
+            const auto hit=s.interface.hit(px,py);
+            if(hit.command==c.command && hit.argument==c.argument) return true;
+        }
+        return false;
+    };
+    auto checkPanel=[&] {
+        if(s.screen.panel==Panel::None) return;
+        const auto& buttons=s.interface.controls();
+        auto first=buttons.begin();
+        // Underlying scene controls are deliberately covered by the modal background.
+        for(auto it=buttons.begin();it!=buttons.end();++it) if(it->command==Command::None) first=it+1;
+        for(auto it=first;it!=buttons.end();++it) {
+            if(!clickable(*it)) throw std::runtime_error("Unreachable button "+std::to_string(int(it->command))+
+                "/"+std::to_string(it->argument)+" in panel "+std::to_string(int(s.screen.panel))+" at "+s.game.clock());
+            pointerChecks.emplace(int(it->command),it->argument);
+        }
+    };
     auto draw=[&](const std::filesystem::path& image={}) {
         for(int i=0;i<30;++i) {
             if(window) glfwPollEvents();
-            if(audio) audio->update(s.game,s.screen.muted);
-            if(s.paint(renderer,image)) return;
+            if(audio) audio->update(s.game,s.screen.muted,s.screen.musicMuted,s.tape());
+            if(s.paint(renderer,image)) {checkPanel();return;}
             std::this_thread::sleep_for(milliseconds(14));
         }
         throw std::runtime_error("Smoke test could not present a frame.");
     };
     auto control=[&](Command command,int argument=0) {
-        for(const auto& c:s.interface.controls()) if(c.command==command && c.argument==argument) { s.handle(c); return; }
+        for(const auto& c:s.interface.controls()) if(c.command==command && c.argument==argument) {
+            const float scale=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+            for(float v:{.5f,.15f,.85f}) for(float u:{.5f,.15f,.85f}) {
+                const float px=(c.box.x+c.box.w*u)*scale,py=(c.box.y+c.box.h*v)*scale;
+                if(px<0 || py<0 || px>=renderer.width() || py>=renderer.height()) continue;
+                const auto actual=s.interface.hit(px,py);
+                if(actual.command==command && actual.argument==argument) {
+                    s.movePointer(px,py);s.primaryPointer(true);s.primaryPointer(false);return;
+                }
+            }
+        }
         throw std::runtime_error("Smoke test could not find control "+std::to_string(int(command))+
             " with argument "+std::to_string(argument)+" at "+s.game.clock()+".");
+    };
+    const auto hover=[&](Hotspot kind,int item=0) {
+        draw();
+        const auto& controls=s.interface.controls();
+        const auto dot=std::find_if(controls.begin(),controls.end(),[&](const Control& c){
+            return c.command==Command::WorldObject && c.argument==hotspotKey(kind,item);
+        });
+        if(dot==controls.end()) throw std::runtime_error("Missing scene dot "+std::to_string(int(kind))+" in venue "+std::to_string(int(s.game.publicPlace()))+".");
+        const float scale=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+        s.cursorX=(dot->box.x+dot->box.w*.5f)*scale;
+        s.cursorY=(dot->box.y+dot->box.h*.5f)*scale;
+        draw();std::this_thread::sleep_for(milliseconds(165));draw();
     };
     const auto saveTest=[&] {
         s.handle({{},Command::Save});s.handle({{},Command::SaveSlot,1});
@@ -990,10 +1302,69 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     const auto still=s.screen.tutorialTime;
     s.clock(2.5);draw();
     require(s.screen.tutorialTime==still,"Pausing the tutorial did not hold its frame.");
-    control(Command::TutorialSeek,3);sceneShot("tutorial-work");
-    control(Command::TutorialPlay);s.clock(70);draw();
+    const auto track=std::ranges::find_if(s.interface.controls(),[](const auto& c){return c.command==Command::TutorialTimeline;});
+    require(track!=s.interface.controls().end(),"The tutorial had no seek bar.");
+    const auto bar=track->box;
+    const float uiScale=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+    const auto pointerAt=[&](float portion,float offset=0.f) {
+        constexpr float knobGutter=10.f, trackLength=565.f;
+        const float fraction=(knobGutter+trackLength*portion)/(trackLength+2*knobGutter);
+        s.movePointer((bar.x+bar.w*fraction)*uiScale,(bar.y+bar.h*.5f)*uiScale+offset);
+    };
+    const auto seek=[&](float seconds) {
+        pointerAt(seconds/tutorialBeats.back());
+        s.primaryPointer(true);s.primaryPointer(false);
+        require(std::abs(s.screen.tutorialTime-seconds)<.02f,"The seek bar landed on the wrong time.");
+    };
+    seek(tutorialBeats[5]+4);
+    sceneShot("tutorial-social");
+    pointerAt(.30f);s.primaryPointer(true);
+    pointerAt(.66f,50);
+    const auto dragged=s.screen.tutorialTime;
+    s.clock(3);
+    require(s.screen.tutorialScrubbing && std::abs(dragged-tutorialBeats.back()*.66f)<.02f &&
+        s.screen.tutorialTime==dragged,"Dragging outside the bar failed to seek and hold the tutorial.");
+    s.primaryPointer(false);
+    require(!s.screen.tutorialScrubbing && s.screen.tutorialPaused,"Releasing the seek bar did not preserve pause.");
+    seek(tutorialBeats[7]+10);
+    sceneShot("tutorial-work");
+    control(Command::TutorialShuttle,-1);s.clock(1.0);
+    require(s.screen.tutorialRate==-2 && std::abs(s.screen.tutorialTime-tutorialBeats[7]-8.f)<.02f,
+        "Rewind did not play in reverse.");
+    control(Command::TutorialShuttle,-1);
+    require(s.screen.tutorialRate==-4,"Repeated rewind did not change transport speed.");
+    control(Command::TutorialShuttle,1);s.clock(1.5);
+    require(s.screen.tutorialRate==2 && std::abs(s.screen.tutorialTime-tutorialBeats[7]-11.f)<.02f,
+        "Fast-forward did not advance the tutorial.");
+    pointerAt(.5f);s.primaryPointer(true);s.clock(1.0);s.primaryPointer(false);
+    const auto resumed=s.screen.tutorialTime;
+    s.clock(.5);
+    require(s.screen.tutorialTime==resumed+1.f,"Scrubbing while playing did not resume the selected speed.");
+    control(Command::TutorialPlay);
+    for(std::size_t i=0;i+1<tutorialBeats.size();++i) {
+        const float start=tutorialBeats[i],end=tutorialBeats[i+1];
+        seek(mix(start,end,.3f));draw();
+        seek(mix(start,end,.74f));draw();
+    }
+    seek(tutorialBeats[4]+11);
+    sceneShot("tutorial-canteen");
+    seek(tutorialBeats[9]+9);
+    sceneShot("tutorial-infirmary");
+    if(window) {
+        key(window,GLFW_KEY_HOME,0,GLFW_PRESS,0);
+        key(window,GLFW_KEY_ENTER,0,GLFW_PRESS,0);
+        key(window,GLFW_KEY_RIGHT,0,GLFW_PRESS,0);
+        require(s.game.phase()==Phase::Ready && s.screen.tutorialTime==10,"Tutorial keyboard seeking changed intake state.");
+        key(window,GLFW_KEY_END,0,GLFW_PRESS,0);
+        require(s.screen.tutorialTime==tutorialBeats.back(),"The End key did not seek to the end of the tape.");
+    }
+    seek(tutorialBeats.back()-1);
+    control(Command::TutorialPlay);s.clock(3);draw();
+    require(s.screen.tutorialPaused && s.screen.tutorialTime==tutorialBeats.back(),"End of tape did not hold the final frame.");
     control(Command::TutorialPlay);
     require(s.screen.tutorialTime==0,"Tutorial playback could not restart after the final chapter.");
+    control(Command::TutorialShuttle,-1);s.clock(2);draw();
+    require(s.screen.tutorialPaused && s.screen.tutorialTime==0,"Rewind ran past the start of the tape.");
     control(Command::ClosePanel);draw();
     require(s.game.phase()==Phase::Ready && s.game.tick()==0,"Closing the tutorial started the sentence.");
     control(Command::Begin);
@@ -1029,12 +1400,141 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
         s.screen.panel==Panel::None,"Filing did not resume the morning round.");
     s.clock(.8);sceneShot("registration-departure");
     require(s.game.tick()>pausedAt,"Filing the form left the game paused.");
-    std::cout<<"Tutorial and registration graphics smoke passed: playback controls, timed officer arrival, paused work form, qualitative evaluation, save restore and departure."
+    std::cout<<"Tutorial and registration graphics smoke passed: all chapters, pause, rewind, fast-forward, drag-to-seek, end stops, timed officer arrival, paused work form, qualitative evaluation, save restore and departure."
         <<" Validation warnings and errors: "<<renderer.validationMessages()<<".\n";
     if(registrationOnly) return;
+    // Verify the normal desktop controls for the arcade, including a restore inside it.
+    const auto openBoard=[&]{
+        hover(Hotspot::Locker);control(Command::Locker,0);draw();control(Command::PlanBoard);draw();
+    };
+    s.newGame(4);draw();control(Command::Begin);
+    hover(Hotspot::Door);
+    require(std::ranges::none_of(s.interface.controls(),[](const auto& c){
+        return c.command==Command::PlanBoard || c.command==Command::Escape;
+    }),"The door still opens the operation board.");
+    s.interface.dismissWorldMenu();openBoard();
+    control(Command::PlanOrder,planCode(PlanAction::Method,eliSlot,1));sceneShot("operation-board");
+    control(Command::PlanTab,2);draw();control(Command::FieldDo,fieldCode(FieldAction::Ledger,eliSlot,1));sceneShot("team-locker");
+    control(Command::PlanTab,0);draw();control(Command::FieldDo,fieldCode(FieldAction::Survey));draw();
+    const auto& survey=s.game.plan();const int arch=s.game.encounters().cell;
+    const std::array travel{-survey.width,1,survey.width,-1};
+    std::queue<int> frontier;frontier.push(arch);
+    std::vector<int> via(survey.tiles.size(),-1);via[arch]=4;
+    int cache=-1;
+    while(!frontier.empty() && cache<0) {
+        int at=frontier.front();frontier.pop();
+        if(survey.tiles[at]>='a' && survey.tiles[at]<='a'+cashFind) {cache=at;break;}
+        for(int d=0;d<4;++d) {
+            int n=at+travel[d];if(s.game.mazeTile(n)=='#' || via[n]>=0) continue;
+            via[n]=d;frontier.push(n);
+        }
+    }
+    require(cache>=0,"The survey had no reachable cache.");
+    std::vector<int> path;
+    for(int at=cache;at!=arch;at-=travel[via[at]]) path.push_back(via[at]);
+    auto explore=[&](int d){
+        s.game.developer(DevAction::Health,0,10000);
+        s.game.encounter(encounterCode(EncounterAction::Move,d));
+        if(s.game.field().clock.enabled) s.game.advance(Game::mazeStride);
+        while(s.game.encounters().duel>=0) {s.game.developer(DevAction::Health,0,10000);s.game.encounter(encounterCode(EncounterAction::Round,0));if(s.game.field().clock.enabled) s.game.advance(15);}
+    };
+    for(auto it=path.rbegin();it!=path.rend();++it) explore(*it);
+    draw();control(Command::FieldDo,fieldCode(FieldAction::Mark));sceneShot("grounds-survey");
+    control(Command::FieldZoom,0);sceneShot("grounds-chart");control(Command::FieldZoom,0);
+    for(int d:path) explore((d+2)%4);
+    draw();control(Command::FieldDo,fieldCode(FieldAction::ComeHome));sceneShot("haul-settlement");
+    control(Command::ClosePanel);s.clock(.3);draw();require(s.screen.panel==Panel::None && s.game.field().payout,"Closing the haul reopened it or lost the satchel.");
+    hover(Hotspot::Locker);control(Command::FieldOpen,3*64);draw();
+    s.nextFocus(false);
+    require(s.screen.focus>=0 && s.interface.controls()[s.screen.focus].command==Command::ClosePanel,"Keyboard focus escaped the haul window.");
+    control(Command::FieldDo,fieldCode(FieldAction::Honor));draw();
+    openBoard();control(Command::PlanLaunch);draw();
+    require(s.game.encounters().maze,"Committing to an escape did not open the arcade.");
+    const bool initialMusic=s.screen.musicMuted,initialSound=s.screen.muted;
+    s.handle({{},Command::Music});
+    require(s.screen.musicMuted!=initialMusic && s.screen.muted==initialSound,"Arcade music could not be muted independently.");
+    s.handle({{},Command::Music});
+    const int direction=s.game.mazeTile(s.game.encounters().cell+1)=='#' ? 2 : 1;
+    control(Command::Encounter,encounterCode(EncounterAction::Move,direction));if(s.game.field().clock.enabled) s.game.advance(Game::mazeStride);sceneShot("escape-circuit");
+    require(s.game.encounters().turn>0 && std::ranges::count(s.game.plan().seen,0)>0,"Movement or fog failed on the generated board.");
+    const auto circuitDigest=s.game.digest();saveTest();loadTest();
+    require(s.game.digest()==circuitDigest && s.game.encounters().maze,"A saved arcade run did not resume at the same square.");
+    draw();control(Command::Encounter,encounterCode(EncounterAction::Withdraw));
     s.useRegistrationRounds=false;
+    bool sawIncoming=false,sawChat=false,checkedTeamLocker=false;
+    for(unsigned seed=1;seed<45 && !(sawIncoming && sawChat);++seed) {
+        s.fixedSeed=seed;s.newGame(6);s.handle({{},Command::Begin});
+        const auto hours=s.game.dailyPlan(0).common;if(!hours || hours.open<480) continue;
+        s.game.advance((hours.open-480)*s.game.minuteSteps());s.game.homeAction(HomeAction::Transfer,int(PublicPlace::Common));
+        s.game.advance(200);if(s.game.publicPlace()!=PublicPlace::Common) continue;
+        if(!checkedTeamLocker) {
+            hover(Hotspot::TeamStore);control(Command::TeamLocker);draw();
+            require(s.screen.panel==Panel::TeamLocker && std::ranges::none_of(s.interface.controls(),[](const auto& c){
+                return c.command==Command::PlanTab || c.command==Command::PlanBoard;
+            }),"The team locker exposed operation planning.");
+            control(Command::FieldDo,fieldCode(FieldAction::Ledger,eliSlot,1));draw();
+            require(s.game.field().ledgerOpen,"The standalone team locker lost access to the transfer ledger.");
+            control(Command::ClosePanel);require(!s.game.field().ledgerOpen,"Closing the team locker left its ledger open.");
+            checkedTeamLocker=true;
+        }
+        if(!sawChat) for(int actor:s.game.scenePeople()) {
+            s.handle({{},Command::PersonMenu,actor});draw();
+            const auto move=[&](Game::SocialMove m,int topic=0){control(Command::SocialChoice,Game::socialCode(actor,m,topic));draw();};
+            move(Game::SocialMove::Open);
+            if(s.game.socialLife().stage==Game::ChatStage::Choosing) {
+                move(Game::SocialMove::Topic,1);sceneShot("small-talk");move(Game::SocialMove::Ask);sawChat=true;
+            }
+            control(Command::ClosePanel);if(sawChat) break;
+        }
+        if(sawIncoming) continue;
+        for(int i=0;i<hours.close-hours.open && s.game.publicPlace()==PublicPlace::Common;++i) {
+            if(s.game.offerNearby() && s.game.tick()-s.game.socialLife().approached>=132) {
+                s.showBidIfReady();sceneShot("resident-offer");
+                require(s.screen.incomingBid && s.screen.dealCounter.has_value(),"The caller didn't open both trade slips.");
+                Tick hold=s.game.tick();s.clock(.4);require(s.game.tick()==hold,"Reviewing an incoming offer advanced the clock.");
+                control(Command::BidReply,1);draw();require(!s.screen.dealCounter && s.screen.incomingBid,"The resident's offer didn't become editable.");
+                control(Command::BidReply,0);require(s.screen.panel==Panel::None && !s.game.offerNearby(),"Declining left an invitation open.");
+                sawIncoming=true;break;
+            }
+            s.game.advance(s.game.minuteSteps());
+        }
+    }
+    require(sawIncoming && sawChat && checkedTeamLocker,"The live social interface scenarios were unavailable.");
+    bool sawGym=false;
+    for(unsigned seed=1;seed<60 && !sawGym;++seed) {
+        s.fixedSeed=seed;s.newGame(5);draw();control(Command::Begin);
+        const auto hours=s.game.dailyPlan(0).common;
+        if(!hours || hours.open<480) continue;
+        s.game.advance((hours.open-480)*s.game.minuteSteps());
+        s.game.homeAction(HomeAction::Transfer,int(PublicPlace::Gym));s.game.advance(180);
+        if(s.game.publicPlace()!=PublicPlace::Gym) continue;
+        draw();require(std::ranges::any_of(s.frame.interactions,[](const auto& pin){return pin.kind==int(Hotspot::TrainingRack);}),"Gym equipment had no interaction dot.");
+        s.game.encounter(encounterCode(EncounterAction::Train,1));
+        require(s.game.encounters().trainingEnd>s.game.tick(),"Gym training could not start.");
+        s.game.advance(s.game.encounters().trainingStart-s.game.tick()+80);
+        sceneShot("gym-training");sawGym=true;
+    }
+    if(sawGym) {
+        s.game.encounter(encounterCode(EncounterAction::StopTraining));
+        for(int id:s.game.scenePeople()) if(!Game::isWarden(id)) {
+            s.game.developer(DevAction::Trust,id,90);s.game.encounter(encounterCode(EncounterAction::Invite,id));
+            if(!s.game.crewCount()) continue;
+            s.handle({{},Command::FieldDo,fieldCode(FieldAction::Call)});draw();
+            control(Command::FieldDo,fieldCode(FieldAction::Brief));sceneShot("crew-meeting");control(Command::ClosePanel);draw();
+            s.handle({{},Command::FieldOpen,128+id});draw();
+            auto gifts=s.game.giftOptions(id);auto next=std::ranges::find_if(gifts,[](int n){return n>=int(Goods::Count);});
+            if(next!=gifts.end()) {s.handle({{},Command::FieldIndex,int(next-gifts.begin())});sceneShot("clothing-gift");}
+            break;
+        }
+    }
+    require(sawGym,"No gym session was rendered.");
     s.fixedSeed=15u;s.admissionLevel=0;s.newGame(4);draw();
     control(Command::Begin);s.game.developer(DevAction::Item,8,2);s.game.developer(DevAction::Item,10,2);draw();
+    const auto expectPopupPause=[&](Panel panel,const char* message) {
+        const auto tick=s.game.tick();
+        s.clock(2.0);
+        require(s.screen.panel==panel && s.game.tick()==tick,message);
+    };
     const auto onlyDots=[&] {
         return std::none_of(s.interface.controls().begin(),s.interface.controls().end(),[](const Control& c) {
             const auto id=c.command;
@@ -1043,18 +1543,6 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
         });
     };
     require(onlyDots(),"Scene actions leaked into the header, status strip or viewport.");
-    const auto hover=[&](Hotspot kind,int item=0) {
-        draw();
-        const auto& controls=s.interface.controls();
-        const auto dot=std::find_if(controls.begin(),controls.end(),[&](const Control& c){
-            return c.command==Command::WorldObject && c.argument==hotspotKey(kind,item);
-        });
-        if(dot==controls.end()) throw std::runtime_error("Missing scene dot "+std::to_string(int(kind))+" in venue "+std::to_string(int(s.game.publicPlace()))+".");
-        const float scale=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
-        s.cursorX=(dot->box.x+dot->box.w*.5f)*scale;
-        s.cursorY=(dot->box.y+dot->box.h*.5f)*scale;
-        draw();std::this_thread::sleep_for(milliseconds(165));draw();
-    };
     const auto leaveMenu=[&] {s.interface.dismissWorldMenu();s.cursorX=s.cursorY=0;draw();};
     for(auto hotspot:{Hotspot::Door,Hotspot::Sink,Hotspot::Toilet,Hotspot::Bed,Hotspot::Window,Hotspot::Radio,
         Hotspot::Lamp,Hotspot::Fan,Hotspot::Heater,Hotspot::Ceiling,Hotspot::Curtain,Hotspot::Locker})
@@ -1104,11 +1592,30 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     }),"The Eli dot did not offer walking.");
     leaveMenu();hover(Hotspot::Window);control(Command::Switch,0);s.story+=.22f;sceneShot("window-switch");
     require(s.game.switchOn(0),"The window menu did not toggle the window.");
-    leaveMenu();hover(Hotspot::Locker);control(Command::Locker,1);draw();
+    leaveMenu();hover(Hotspot::Locker);sceneShot("simple-locker-actions");
+    require(std::ranges::count_if(s.interface.controls(),[](const Control& c){return c.command==Command::Locker;})==1,
+        "The locker dot exposed shortcuts for inventory tabs.");
+    const auto lockerHoverTick=s.game.tick();
+    s.clock(.4);
+    require(s.game.tick()>lockerHoverTick && s.screen.panel==Panel::None,"Hovering over the locker paused the clock.");
+    clickChoice(Command::Locker,0);draw();control(Command::LockerTab,1);draw();
     for(int item:{8,10}) require(std::any_of(s.interface.controls().begin(),s.interface.controls().end(),[&](const Control& c){
         return c.command==Command::LockerSelect && c.argument==foodCount+item;
     }),"Apples or tea were missing from Food & drink.");
-    sceneShot("food-and-drink");control(Command::ClosePanel);leaveMenu();
+    expectPopupPause(Panel::Locker,"The clock ran while browsing the locker.");
+    s.handle({{},Command::Pause});
+    sceneShot("food-and-drink");control(Command::ClosePanel);
+    const auto lockerClosedTick=s.game.tick();
+    s.clock(.4);
+    require(!s.screen.paused && s.game.tick()>lockerClosedTick,"Closing the locker left the clock paused.");
+    draw();control(Command::Pause);
+    const auto manuallyPausedTick=s.game.tick();
+    leaveMenu();hover(Hotspot::Locker);clickChoice(Command::Locker,0);
+    draw();expectPopupPause(Panel::Locker,"The manually paused locker advanced the clock.");
+    control(Command::ClosePanel);draw();s.clock(.4);
+    require(s.screen.paused && s.game.tick()==manuallyPausedTick,
+        "Closing the locker cleared the player's manual pause.");
+    control(Command::Pause);leaveMenu();
     hover(Hotspot::Door);sceneShot("door-destinations");
     control(Command::HomeAction,int(HomeAction::Transfer)*65536+int(PublicPlace::Infirmary));
     s.game.advance(37);sceneShot("corridor-trip");
@@ -1122,7 +1629,8 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     require(s.game.canReadMedicalReport() && s.game.medicalReport().find("Infirmary")!=std::string::npos,
         "The consultation did not file a clinic report.");
     hover(Hotspot::Door);control(Command::HomeAction,int(HomeAction::Transfer)*65536);
-    s.game.advance(150);draw();hover(Hotspot::Locker);control(Command::Locker,3);draw();
+    s.game.advance(150);draw();hover(Hotspot::Locker);control(Command::Locker,0);draw();
+    control(Command::LockerTab,3);draw();
     control(Command::LockerSelect,s.game.lockerNotes().back());sceneShot("filed-clinic-report");
     control(Command::ClosePanel);leaveMenu();
     for(int minute=480;minute<900;++minute) if(s.game.dailyPlan(0).meals[0].contains(minute) && minute>=530) {
@@ -1138,9 +1646,66 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
         require(actor!=s.interface.controls().end(),"The dining hall showed no clickable people.");
         const auto id=actor->argument%128;
         hover(Hotspot::Person,id);sceneShot("person-actions");
-        control(Command::PersonMenu,id*16+1);draw();
-        require(s.screen.panel==Panel::People && s.screen.inmate==id,"Person menu picked a different actor.");
-        control(Command::ClosePanel);leaveMenu();
+        const auto hoveredAt=s.game.tick();
+        s.clock(.4);
+        require(s.game.tick()>hoveredAt && s.screen.panel==Panel::None,"Hovering over a person paused the clock.");
+        require(std::ranges::count(s.interface.controls(),Command::PersonMenu,&Control::command)==1 &&
+            std::ranges::none_of(s.interface.controls(),[](const auto& c) {
+                return c.command==Command::FieldOpen || c.command==Command::PlanOrder || c.command==Command::FileIncident || c.command==Command::MenuScroll;
+            }),"The person dot repeated conversation actions.");
+        clickChoice(Command::PersonMenu,id);draw();
+        require(s.screen.panel==Panel::People && s.screen.inmate==id && s.screen.peopleTab==4,"Person menu did not open the conversation topics.");
+        sceneShot("illustrated-conversation");
+        s.game.developer(DevAction::Credits,0,10);
+        control(Command::PeopleTab,2);draw();
+        for(bool mine:{true,false}) {
+            const auto items=s.game.exchangeOptions(id,mine);
+            const auto chosen=std::ranges::find_if(items,[](int n){return n>=Game::exchangeClothes && n<Game::exchangeGear;});
+            if(chosen!=items.end()) {
+                for(auto it=items.begin()+2;it<=chosen;++it) {
+                    control(mine ? Command::DealOffer : Command::DealWant,*it);draw();
+                }
+                if(chosen==items.begin()+1) s.handle({{},mine ? Command::DealOffer : Command::DealWant,*chosen});
+            }
+        }
+        control(Command::DealQuantity,s.screen.dealOffer*4+1);draw();
+        control(Command::DealQuantity,s.screen.dealWant*4+3);draw();
+        for(bool mine:{false,true}) {
+            const auto stock=s.game.exchangeOptions(id,mine);
+            auto selected=std::find(stock.begin(),stock.end(),mine ? s.screen.dealOffer : s.screen.dealWant);
+            for(size_t i=1;i<stock.size() && selected!=stock.end();++i) {
+                if(++selected==stock.end()) selected=stock.begin()+1;
+                control(mine ? Command::DealOffer : Command::DealWant,*selected);draw();
+                const int item=*selected;
+                if(item<Game::exchangeClothes && (mine ? !s.screen.dealDraft.want[item] : !s.game.personalStock(Goods(item)))) {
+                    control(Command::DealQuantity,item*4+(mine ? 1 : 3));draw();break;
+                }
+            }
+        }
+        control(Command::DealCash,2);sceneShot("exchange-slips");draw();
+        for(int n=0;n<10;++n) control(Command::DealCash,6);
+        const auto beforeTrade=s.game.digest();
+        control(Command::DealSubmit);sceneShot("counteroffer");
+        require(s.screen.dealCounter.has_value() && s.game.digest()==beforeTrade,"A counteroffer settled before player approval.");
+        control(Command::DealDecline);draw();
+        require(!s.screen.dealCounter && s.screen.dealDraft.charge==50 && s.game.digest()==beforeTrade,"Declining a counteroffer lost the original terms.");
+        control(Command::DealSubmit);draw();control(Command::DealSubmit);draw();
+        require(!s.screen.dealCounter && s.game.digest()!=beforeTrade,"Accepting the revised trade failed.");
+        control(Command::PeopleTab,4);draw();control(Command::PeopleTab,5);draw();
+        control(Command::Encounter,encounterCode(EncounterAction::AskPlan,id));sceneShot("crew-conversation");
+        control(Command::PeopleTab,4);draw();control(Command::Encounter,encounterCode(EncounterAction::Fight,id));sceneShot("encounter-round");
+        control(Command::Encounter,encounterCode(EncounterAction::Round,3));draw();
+        hover(Hotspot::Person,id);control(Command::PersonMenu,id);draw();
+        control(Command::PeopleTab,1);draw();
+        control(Command::ChooseTopic,1);draw();
+        control(Command::MapDistrict,1);draw();
+        control(Command::FieldDo,fieldCode(FieldAction::Sketch,id,1));draw();
+        control(Command::FieldDo,fieldCode(FieldAction::Sketch,id,4));draw();
+        expectPopupPause(Panel::People,"Choosing a conversation topic did not hold the clock.");
+        sceneShot("conversation-paused");
+        const auto conversationClosedAt=s.game.tick();
+        control(Command::ClosePanel);s.clock(.4);leaveMenu();
+        require(s.game.tick()>conversationClosedAt,"Closing the conversation did not resume the clock.");
         hover(Hotspot::Door);
         control(Command::HomeAction,int(HomeAction::Transfer)*65536+int(PublicPlace::Infirmary));s.game.advance(244);
         require(s.game.publicPlace()==PublicPlace::Infirmary,"Public scenes could not connect directly.");
@@ -1154,7 +1719,14 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     clickChoice(Command::HomeAction,int(HomeAction::TakeShower)*65536);
     s.game.advance(350);draw();
     require(s.game.hygieneStock(1)==portions,"Picking a water-only rinse consumed soap.");
-    std::cout<<"Scene-control smoke passed: animated dropdowns, direct actions, action queue and cancellation, locker food, walking, clinic notes, conversations and optional shower supplies.\n";
+    s.game.advance(std::max<Tick>(0,361*s.game.minuteSteps()-s.game.tick()));
+    leaveMenu();hover(Hotspot::Locker);clickChoice(Command::Locker,0);
+    draw();control(Command::LockerTab,2);draw();control(Command::LockerSelect,garmentCount);draw();
+    sceneShot("wardrobe-socks");
+    control(Command::Action,int(Action::Socks));
+    require(s.screen.panel==Panel::None && s.game.current().request.action==Action::Socks,
+        "Using clean socks from the wardrobe did not close the locker and start the action.");
+    std::cout<<"Scene-control smoke passed: hover and popup clock behavior, action queue and cancellation, one locker entry, wardrobe socks, clinic notes, conversation topics and optional shower supplies.\n";
     s.cursorX=s.cursorY=0;
     s.useRefinedServices=true;
     s.newGame(4);draw();control(Command::Begin);draw();
@@ -1166,9 +1738,11 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     s.game.advance(213);draw();hover(Hotspot::Meals);clickChoice(Command::Food,5*64);
     s.game.advance(41);sceneShot("canteen-line");
     require(s.game.mealQueued(),"Eli did not start walking into the canteen line.");
-    for(int i=0;i<28 && !s.game.awaitingDiningTray();++i) s.game.advance(s.game.minuteSteps());
-    s.clock(0);draw();
-    require(s.screen.panel==Panel::CanteenMenu,"The canteen did not open the serving menu at Eli's turn.");
+    s.screen.speed=16;
+    for(int i=0;i<50 && s.screen.panel==Panel::None;++i) s.clock(.25);
+    s.screen.speed=1;draw();
+    require(s.screen.panel==Panel::CanteenMenu && s.game.tick()==s.game.diningTray().ready,
+        "The accelerated clock skipped the exact moment the canteen menu opened.");
     int courses=0;
     for(int category=0;category<3;++category) {
         const auto dishes=s.game.canteenDishes(category,false);
@@ -1176,14 +1750,29 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
         control(Command::SelectDish,category*64+dishes.front());draw();++courses;
     }
     require(courses==3,"The canteen smoke seed did not offer all three courses.");
+    expectPopupPause(Panel::CanteenMenu,"The canteen clock ran while assembling the tray.");
     sceneShot("canteen-menu");control(Command::CollectTray);draw();
+    const auto orderTick=s.game.tick();
+    s.clock(.3);
+    require(s.game.tick()>orderTick && s.game.needsDiningTable(),"The clock stayed paused after collecting the tray.");
     hover(Hotspot::DiningTable,5);sceneShot("choose-table");clickChoice(Command::SitAtTable,5);
     s.game.advance(149);sceneShot("canteen-seated");
     s.game.advance(35*s.game.minuteSteps());draw();
     require(s.game.diningTray().finished,"Eli did not finish his tray.");
     leaveMenu();hover(Hotspot::Meals);clickChoice(Command::CanteenMenu,1);sceneShot("canteen-takeaway");
-    control(Command::ClosePanel);leaveMenu();
-    std::cout<<"Canteen graphics smoke passed: working line, service popup, three-course tray, chosen table and takeaway.\n";
+    expectPopupPause(Panel::CanteenMenu,"The clock ran while browsing takeaway.");
+    const auto takeaway=std::ranges::find_if(s.interface.controls(),[](const Control& c) {
+        return c.command==Command::Food && c.argument/64==2;
+    });
+    require(takeaway!=s.interface.controls().end(),"The takeaway menu offered no item.");
+    const int dish=takeaway->argument%64, packed=s.game.packedFood(dish);
+    control(Command::Food,takeaway->argument);
+    require(s.game.packedFood(dish)==packed+1,"Auto-pause blocked a takeaway purchase.");
+    draw();control(Command::ClosePanel);
+    const auto takeawayClosedAt=s.game.tick();
+    s.clock(.4);leaveMenu();
+    require(s.game.tick()>takeawayClosedAt,"The clock stayed paused after closing takeaway.");
+    std::cout<<"Canteen graphics smoke passed: working line, exact service pause, three-course tray, chosen table and paused takeaway purchase.\n";
     s.newGame(4);draw();control(Command::Begin);
     const auto preserve=[&](Tick target) {
         while(s.game.tick()<target && s.game.phase()==Phase::Playing) {
@@ -1835,6 +2424,7 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     if(audio && audio->available())
         require(audio->submittedBlocks()>0,"Audio opened but never queued samples.");
     require(!renderer.validationMessages(),"Vulkan validation reported a warning or error.");
+    std::cout<<"Pointer audit passed for "<<pointerChecks.size()<<" distinct command and argument pairs on the displayed panels.\n";
     std::cout<<"Graphics smoke passed: scheduled canteen, paid licences, extra quotas, theft and confinement, doctor death summary, live and workplace health reports, repeat-call effectiveness, partial wages, day/night workshop lighting, typed intake, property, seven staged care sequences, ten playable workshops, travel, workplace emergency care, canteen purchase, escape, wardrobe, eight room switches, drinking, pause, speeds, event log, resize, "
         <<(window ? "desktop minimize and restore" : "zero-size suspend and restore")
         <<", death in custody and at work, restart, release, escape victory, fatal confrontation, execution at expiry and report export. Swapchains created: "<<renderer.recreations()<<". Validation warnings and errors: "
@@ -1867,14 +2457,19 @@ int main(int argc,char** argv) try {
     Renderer renderer(w,o.assets,o.validation,width,height);
     Session session(o);
     std::unique_ptr<Audio> audio;
-    if(!o.headless) audio=std::make_unique<Audio>(o.assets);
-    session.screen.audioAvailable=audio && audio->available();
+    if(!o.headless || (o.smoke && std::getenv("SDL_AUDIO_DRIVER"))) audio=std::make_unique<Audio>(o.assets);
+    session.playback=audio.get();session.screen.audioAvailable=audio && audio->available();
     if(w) {
         glfwSetWindowUserPointer(w,&session);
         glfwSetKeyCallback(w,key);
         glfwSetCharCallback(w,[](GLFWwindow* win,unsigned c){static_cast<Session*>(glfwGetWindowUserPointer(win))->digit(c);});
         glfwSetCursorPosCallback(w,cursor);
         glfwSetMouseButtonCallback(w,mouse);
+        glfwSetWindowFocusCallback(w,[](GLFWwindow* win,int focused) {
+            if(focused) return;
+            auto& s=*static_cast<Session*>(glfwGetWindowUserPointer(win));
+            s.drag=false;s.primaryPointer(false);
+        });
         glfwSetScrollCallback(w,scroll);
     }
     if(o.smoke) { smoke(session,renderer,w,o.screenshot,audio.get(),o.registrationSmoke); return 0; }
@@ -1884,7 +2479,7 @@ int main(int argc,char** argv) try {
         glfwGetFramebufferSize(w,&width,&height);
         if(glfwGetWindowAttrib(w,GLFW_ICONIFIED) || width==0 || height==0) {
             renderer.resize(0,0);
-            audio->update(session.game,true);
+            audio->update(session.game,true,true);
             glfwWaitEventsTimeout(.10);
             last=std::chrono::steady_clock::now();
             continue;
@@ -1893,7 +2488,7 @@ int main(int argc,char** argv) try {
         const auto now=std::chrono::steady_clock::now();
         auto dt=std::min(.25,std::chrono::duration<double>(now-last).count()); last=now;
         session.clock(dt);
-        audio->update(session.game,session.screen.muted);
+        audio->update(session.game,session.screen.muted,session.screen.musicMuted,session.tape());
         if(session.paint(renderer,session.nextScreenshot) && !session.nextScreenshot.empty()) {
             session.nextScreenshot.clear();
             session.notice("Screenshot saved to frame.ppm.");

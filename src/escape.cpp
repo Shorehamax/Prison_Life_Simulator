@@ -10,6 +10,7 @@ std::string Game::escapeBarrier() const {
     if(communal_ && prison_.place!=PublicPlace::Cell) return "Return to the cell first.";
     if(enterprise_ && (confined() || marketStage_!=MarketStage::Away || theft_.item>=0))
         return "Eli cannot make an attempt from this location.";
+    if(encounters_.trainingEnd) return "Finish training or leave the station first.";
     if(classic_) return "Available in a new sentence.";
     if(phase_!=Phase::Playing) return "The sentence must be in progress.";
     if(escapeRoute_>=0) return "An attempt is already in progress.";
@@ -18,7 +19,7 @@ std::string Game::escapeBarrier() const {
     return {};
 }
 void Game::attemptEscape(int route) {
-    if(route<0 || route>2 || !escapeBarrier().empty()) return;
+    if(route<0 || route>2 || !escapeBarrier().empty() || (plan_.enabled && !planBarrier(route).empty())) return;
     input_.push_back({tick_,Action::Count,4,route});
     escapeRoute_=route; escapeDecision_=-1; escapeStarted_=tick_;
     log(Kind::EscapeBid,{},route);

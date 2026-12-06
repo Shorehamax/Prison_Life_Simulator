@@ -19,8 +19,8 @@ constexpr std::array questText{"How many residents are on this wing, roughly?", 
 bool food(Goods item) { return item<=Goods::Yogurt || item==Goods::Oats; }
 bool tradeToken(Goods item) {return item==Goods::WorkshopToken || item==Goods::ShiftVoucher;}
 bool keepsake(Goods item) {return item==Goods::Puzzle || item==Goods::Sketchbook || item==Goods::Primer || item==Goods::Comb || item==Goods::SewingKit || item==Goods::Harmonica;}
-int personalLimit(Goods item) {return keepsake(item) ? 1 : tradeToken(item) ? 9 : 99;}
 }
+int Game::personalLimit(Goods item) const {return keepsake(item) ? 1 : tradeToken(item) ? 9 : 99;}
 unsigned Game::socialRandom(unsigned bound) {
     auto& state=communityState_.rng;
     state=state*747796405u+2891336453u;
@@ -48,6 +48,7 @@ void Game::stockContact(int id,bool first) {
     contact.credits=isWarden(id) ? 12+int(socialRandom(24)) : 4+int(socialRandom(13));
     contact.onRoster=true;
     for(int draws=0;draws<5;++draws) ++contact.possessions[socialRandom(int(Goods::WorkshopToken))];
+    if(trading_) stockExchange(id);
     if(isWarden(id)) return;
     auto& p=prison_.people[id];
     if(!first) p={5100+int(socialRandom(2700)),6000+int(socialRandom(2200)),5000+int(socialRandom(4200)),
@@ -66,7 +67,7 @@ std::string Game::personName(int actor) const {
 }
 bool Game::hasCompany() const {
     return community_ && phase_==Phase::Playing && (inCorner() || prison_.place==PublicPlace::Common ||
-        prison_.place==PublicPlace::Dining || shopping() || (atWork() && !shift_.waitingForDoctor));
+        prison_.place==PublicPlace::Dining || prison_.place==PublicPlace::Gym || shopping() || (atWork() && !shift_.waitingForDoctor));
 }
 std::vector<int> Game::scenePeople() const {
     if(!hasCompany()) return {};
@@ -75,7 +76,7 @@ std::vector<int> Game::scenePeople() const {
     std::vector<int> actors;
     const auto place=prison_.place;
     const int site=shopping() ? facilityJobs+2 : place==PublicPlace::Dining ? facilityJobs :
-        place==PublicPlace::Common ? facilityJobs+1 : jobIndex(shift_.job);
+        (place==PublicPlace::Common || place==PublicPlace::Gym) ? facilityJobs+1 : jobIndex(shift_.job);
     const int key=int(calendarDay()*11)+site*7+prison_.placeVisit*3;
     const int residentLimit=place==PublicPlace::Dining || place==PublicPlace::Common ? 6 : shopping() ? 2 : 4;
     for(int i=0;i<inmateCount && int(actors.size())<residentLimit;++i) {
@@ -84,7 +85,9 @@ std::vector<int> Game::scenePeople() const {
         if(operations_) {
             const auto state=actorMovement(id).activity;
             if(place==PublicPlace::Dining && state!=ActorRoutine::Waiting && state!=ActorRoutine::ToTable && state!=ActorRoutine::AtTable) continue;
-            if(place==PublicPlace::Common && state!=ActorRoutine::Leisure) continue;
+            if((place==PublicPlace::Common || place==PublicPlace::Gym) && state!=ActorRoutine::Leisure) continue;
+            if(place==PublicPlace::Gym && (id+calendarDay())%3!=0) continue;
+            if(encounters_.used && place==PublicPlace::Common && (id+calendarDay())%3==0) continue;
             if(shopping() && state!=ActorRoutine::AtCounter) continue;
         }
         actors.push_back(id);
@@ -152,6 +155,9 @@ int Game::personalStock(Goods item) const {
 }
 void Game::transferGood(int actor,Goods item,int direction) {
     communityState_.contacts[actor].possessions[int(item)]-=direction;
+    changePersonalGood(item,direction);
+}
+void Game::changePersonalGood(Goods item,int direction) {
     switch(item) {
         case Goods::Apple:
             if(direction<0 && prison_.pantry[26]==0) inventory_[10]+=direction;
@@ -234,7 +240,8 @@ void Game::askForInformation(int actor,int topic,int price,int gift) {
     const int trust=contact.regard;
     const bool free=price==0 && gift<0;
     const bool guarded=contact.personality==Guarded || contact.personality==Reserved;
-    if(isWarden(actor) && free && trust<38 && socialRandom(100)<72) {
+    if(!free && refusesPayment(actor)) {setContactRegard(actor,-2);contactSpeech(actor,"bribe_declined");return;}
+    if(isWarden(actor) && !refusesPayment(actor) && free && trust<38 && socialRandom(100)<72) {
         contactSpeech(actor,"bribe_hint");return;
     }
     if(gift>=0) {
@@ -321,6 +328,8 @@ void Game::answerQuestion(int actor,int argument) {
     log(Kind::SharedInformation,{},actor+pending.topic*actorBase);
 }
 void Game::runConversation(int actor) {
+    if(socialLife_.enabled && socialLife_.memory[actor].generation==communityState_.contacts[actor].generation &&
+       socialLife_.memory[actor].quietUntil>tick_) {tellContact(actor,socialWords(actor,"chat_space"));return;}
     auto& cs=communityState_;
     auto& contact=cs.contacts[actor];
     relief(Need::Companionship,isWarden(actor) ? 530 : 1400);
@@ -378,14 +387,14 @@ void Game::leaveCorner() {
 float Game::cornerArrival(float alpha) const {
     return saturate((float(tick_-communityState_.cornerSince)+alpha)/93.f);
 }
-void Game::resolveConfrontation(int actor,bool initiated) {
+void Game::resolveConfrontation(int actor,bool initiated,int roundImpact) {
     auto& target=communityState_.contacts[actor];
     auto& opponent=prison_.people[isWarden(actor) ? 0 : actor];
     const bool hidden=inCorner();
     const int allies=countWatching();
     const int retaliation=380+int(socialRandom(820))+(target.personality==Hotheaded ? 380 : 0);
-    const int impact=900+int(socialRandom(3200));
-    if(!initiated || socialRandom(100)<unsigned(target.courage)) {
+    const int impact=roundImpact ? roundImpact : 900+int(socialRandom(3200));
+    if(!roundImpact && (!initiated || socialRandom(100)<unsigned(target.courage))) {
         health_=std::max(0,health_-retaliation);if(!health_) decisiveDamage_=retaliation;
     }
     mood_=std::max(0,mood_-890);shaken_=std::min(10000,shaken_+1400);
@@ -536,8 +545,9 @@ void Game::refreshCommunityRoster() {
         } else {
             auto& p=prison_.people[id];
             const bool died=!p.alive();
-            const bool release=contact.tenure>1 && socialRandom(100)<3;
-            const bool execution=contact.tenure>3 && socialRandom(1200)==0;
+            const bool capital=encounters_.used && capitalResident(id);
+            const bool release=contact.tenure>1 && socialRandom(100)<3 && !capital;
+            const bool execution=encounters_.used ? capital && contact.tenure>=5+(int(seed_%23)+id*7+contact.generation)%24 : contact.tenure>3 && socialRandom(1200)==0;
             if(died || release || execution) {
                 p.health=0;contact.onRoster=false;
                 if(release) ++communityState_.releases; else ++communityState_.removals;
@@ -611,12 +621,30 @@ void Game::updateCommunity(int minute) {
             contactSpeech(id,"invite_incoming",meetingNames[reason]);
         }
     }
+    if(encounters_.used && minute%17==0 && subtitle_.expires<=tick_ && hasCompany()) {
+        for(int id:scenePeople()) if(proposesEscape(id)) {contactSpeech(id,"crew_offer");break;}
+    }
+    if(encounters_.used && minute%31==0 && hasCompany() && !inCorner() && subtitle_.expires<=tick_ &&
+       cs.question.actor<0 && cs.invitation.actor<0) {
+        auto nearby=scenePeople();
+        if(!nearby.empty()) {
+            const unsigned turn=unsigned(calendarDay()*47+minute/31)+seed_;
+            const int actor=nearby[turn%nearby.size()];
+            if(turn%4==0) {
+                int topic=int(turn%infoNames.size());
+                cs.question={actor,topic,tick_+18*minuteSteps()};
+                contactSpeech(actor,"question",questText[topic]);
+            } else if(turn%4==1 && !socialLife_.occasionalBids) contactSpeech(actor,"ask_items");
+            else if(turn%4==2) contactSpeech(actor,"chat");
+        }
+    }
     if(minute%29==0 && subtitle_.expires<=tick_ && (inCorner() || countWatching()>0)) {
         const std::string cue=inCorner() ? "eli_private" : "eli_watched";
         const auto& lines=writing_->communityWords.at(cue);
         const auto& words=lines[(seed_+sceneVoiceUses_[cue]++)%lines.size()];
         subtitle_={"","Eli",words,tick_+245};
     }
+    if(socialLife_.enabled) socialMinute(minute);
     if(minute%45!=0) return;
     for(int id=inmateCount;id<actorCount;++id) {
         auto& officer=cs.contacts[id];

@@ -21,10 +21,12 @@ public:
     void compose(Frame& frame,const Game& game,const Camera& camera,float alpha,float storyTime,float endingTime) const;
 private:
     std::vector<Vertex> furnishings_,careFurnishings_,routineFurnishings_,renovatedFurnishings_;
-    std::vector<PortraitVertex> portrait_;
+    std::vector<PortraitVertex> portrait_,crowdPortrait_;
     Uniform uniform_;
     std::array<std::vector<Vertex>,jobCount> rooms_;
-    std::vector<Vertex> corridor_,yard_,canteen_,holding_,dining_,common_,corner_,showers_,infirmary_;
+    std::vector<Vertex> corridor_,yard_,canteen_,holding_,dining_,common_,gym_,corner_,showers_,infirmary_;
+    struct ResidentPose {Vec feet{};float angle{},seat{},last=-1.f,phase{};int scene=-1;};
+    mutable std::array<ResidentPose,actorCount> residents_;
     struct RoomMotion {std::array<float,8> level{}; float time=-1.f,fanAngle{}; unsigned seed{};};
     mutable RoomMotion roomMotion_;
     void updateFittings(const Game& game,float seconds,bool reduced) const;

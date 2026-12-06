@@ -6,7 +6,7 @@
 
 namespace wd {
 enum class Action;
-enum class PublicPlace { Cell, Dining, Common, Shop, Corner, Showers, Infirmary };
+enum class PublicPlace { Cell, Dining, Common, Shop, Corner, Showers, Infirmary, Gym };
 enum class FoodKind { Meal, Soup, Sweet, Snack };
 struct TimeWindow {
     int open=-1, close=-1;
@@ -34,7 +34,7 @@ struct NoticeDay {
     std::array<TimeWindow,3> meals;
     TimeWindow shop, common, shower;
     std::array<WorkSlot,facilityJobs+1> work;
-    int emergency=-1, kind{};
+    int emergency=-1, kind{}, renovation=-1;
 };
 enum class LootType { None, Trade, Food, Property };
 struct Loot {

@@ -1,6 +1,10 @@
-# Window Diary
+# <img src="docs/art/window-diary-logo.svg" alt="" width="46" height="46" align="center"> Window Diary
 
-Window Diary 0.15 is an offline, single-player C++20 game about Eli Mercer's time in custody. At admission, type a sentence of **1 to 9,999 game days**, pack from the items available at the current access level, and choose **Begin Sentence**. A standard sentence can end in victory by release or escape. Switch on **Death sentence** to make escape the only victory. Illness, sustained neglect and an escape attempt can end in death.
+Window Diary 0.22.1 is an offline, single-player C++20 game about Eli Mercer's time in custody. At admission, type a sentence of **1 to 9,999 game days**, pack from the items available at the current access level, and choose **Begin Sentence**. A standard sentence can end in victory by release or escape. Switch on **Death sentence** to make escape the only victory. Illness, sustained neglect and an escape attempt can end in death.
+
+<p align="center">
+  <img src="docs/art/window-diary-poster.png" alt="Window Diary poster showing Eli writing beside a sunlit barred window" width="760">
+</p>
 
 ## Technology stack
 
@@ -22,11 +26,12 @@ The Linux x86-64 bundle was built on Ubuntu 26.04. It includes the tested GLFW 3
 
 ## Play
 
-- Choose **Watch tutorial** at intake for a short, hand-drawn animation about Eli, the scene controls, meals, work, and medical reports. It plays before the sentence starts.
+- Choose **Watch tutorial** at intake for an animated orientation about daily care, the timetable, meals, meeting residents, work, shopping, and the infirmary. Use the television's physical-style buttons to pause, rewind or fast-forward, and drag the on-screen bar to any point. Repeated presses cycle through 2×, 4× and 8×. **Space** pauses or plays, **Left / Right** skip ten seconds, and **Home / End** go to the ends of the tape. The sentence starts after you close the tutorial and choose **Begin Sentence**.
 - Hover over a dot to open its actions. Move into the menu to choose an action. Click a dot to keep its menu open, and press **Esc** to dismiss it. Eli's dot offers walking, stretching and stopping his current cell activity.
 - Choose activities while Eli is busy to add them to his queue, or pause to plan ahead. Hover over Eli to see the order, stop the current activity, or remove an upcoming one. Stopping the current activity leaves the queue in place. Cell activities wait for Eli to return. Public orders are skipped when the service closes or Eli leaves. Items are checked when the activity starts.
-- Use the physical room fittings for the window, radio, reading lamp, blanket, curtain, fan, heater and ceiling light. The wall timetable opens the schedule, the locker holds items, and the cell door leads to open venues. **Session** contains save, load, the event log, controls, sound and the motion setting.
+- Use the physical room fittings for the window, radio, reading lamp, blanket, curtain, fan, heater and ceiling light. The wall timetable opens the schedule, **Open locker** brings up the inventory tabs, and the cell door leads to open venues. **Session** contains save, load, the event log, controls, sound and the motion setting.
 - A day lasts **16 real minutes at 1×**. The **1×, 2×, 4× and 16×** buttons adjust the clock. At 16× a day lasts one real minute. **Space** pauses. The **1**, **2** and **4** keys also change speed.
+- Pop-ups such as the locker, conversation topics, and canteen menus pause the clock until you close them. Hovering over a scene dot keeps time running. A manual pause stays in effect after you close a pop-up.
 - Right-drag to orbit, scroll over the room to zoom, press **C** for close-up and **R** to reset. The **Reduce motion** and **Sound** switches control presentation. Sound appears when a playback device is available.
 - **Tab / Enter** navigate controls. In the sentence field, type digits, use **Ctrl+A** to replace the number and **Backspace** to edit. **L** opens the log, **F1** shows controls and **~** opens the developer console. Scroll reports with the wheel or arrow keys.
 - **Ctrl+S / Ctrl+O** open the save and load browsers. **F12** saves a frame. **Save report** exports the closing report and chronological log. **New Sentence** returns to intake.
@@ -88,7 +93,7 @@ Choose **Ask for an emergency doctor** at a door. An unjustified call can lead t
 
 ### The daily timetable
 
-Select **Begin Sentence** to generate the first timetable. Hover over the sheet on the cell wall and choose **Read timetable and work forms**. The entries run in time order. The morning forms appear on the same sheet. The duty notice arrives between **22:00 and 22:54** and pauses game time. The job decisions appear before midnight. Close the evening notice to resume. Reading the sheet again during the day leaves the clock running.
+Select **Begin Sentence** to generate the first timetable. Hover over the sheet on the cell wall and choose **Read the timetable**. The entries run in time order. The morning forms appear on the same sheet. The duty notice arrives between **22:00 and 22:54** and the job decisions appear before midnight. The timetable pauses game time while you read it.
 
 The shop usually opens on three to five days each week. The common area usually opens on three or four days. The dining hall usually runs two or three meal services. One-service days are less common. Severe shortages or closures can interrupt service. Open venues appear in the door menu. You can walk directly between open venues through the corridor. Emergency closures can interrupt a service or shift that has already started and suspend remaining movements for the day.
 
@@ -104,6 +109,16 @@ In the dining hall and common area, hover over a resident’s dot to talk or exc
 
 Hover over a resident or warden in a public venue or workshop to talk, ask about information, trade, or invite them to meet in private. People develop their own opinions of Eli. A useful gift, fair price or credible answer can build trust. An empty promise, a bad estimate or an unreasonable offer can undermine it. A person's willingness to part with food or entertainment depends on what they have and what they need.
 
+During a conversation choose **Trade**. Browse each person's stock and use **Add** or **Remove** to build each slip. You can put several garments, multiple copies of an item and credits on either side. Each garment and field find keeps its condition. Propose the trade to hear the other person's terms. They may ask for extra goods or credits, offer less cash, or keep something they need. Read both revised slips before choosing **Accept counteroffer**, or choose **Decline and revise** to return to your original offer. Only an agreed exchange moves goods or credits.
+
+In the dining hall and common area, a resident or officer may walk over with an offer of their own. They choose what to ask for from their needs and what to pay from their own possessions. They can ask for something Eli does not own. The clock pauses when their slips open. Choose **Accept offer**, **Decline trade**, or **Make a counteroffer** to edit both slips. The caller can accept the revision, turn it down or suggest different terms.
+
+Choose **Got a minute to chat?** on the conversation topics screen. Pick a subject and answer in Eli's own words. A considerate exchange can earn a little trust with that person. Personal questions take familiarity, and talking about food or work can land badly at the wrong moment. Someone who asks for quiet remembers that boundary. You can leave politely, or keep pushing and risk a confrontation. Repeating a topic immediately gives no extra reputation.
+
+Gallery exploration runs in real time. Hold WASD or an arrow and release to stop. The on-screen arrows set a heading and **Wait** stops Eli. Patrols keep moving while he stands still. Use Eli's dot to explore the grounds, shop galleries or vault galleries. Posted common-area hours admit grounds visitors, and shop hours admit shop-gallery visitors. The vault remains restricted. Visitor hours disable traps in the open district. Taking property voids the pass. Assaulting a patrol leaves a report payable on return, including after a win. Escaping the sentence ends the game.
+
+Each sentence has three persistent district layouts. Longer sentences may post a passage renovation as a repair assignment. New connections and fixtures take effect when work finishes. Participants receive the changed section of the chart. Other residents and officers learn small parts from their own visits. Ask under **Information** for a free sketch or offer three credits for more notes. **Close** on a haul leaves the exact remaining goods undivided. Use the cell locker's **Divide the pending haul** to finish later.
+
 Ask for estimates about residents, wardens, stores and recent movements. Some people refuse or ask for payment in credits or an item. Paying can improve reliability. Residents can ask Eli for his own estimate and may compare it with another source. He can answer for free, ask for credits or request an item. The duty log preserves the wording of estimates Eli receives.
 
 Meet privately from the dining hall or recreation area. The person can decline. When someone suggests a meeting, the reason they give can conceal their motive. An altercation can harm Eli, affect how people treat him and trigger discipline. Fatal incidents can extend the sentence or lead to a capital ruling.
@@ -112,7 +127,7 @@ Choose **Offer property for sale** at the cell locker to send an asking price fo
 
 ### Wardrobe, showers and waste
 
-Click the locker or the laundry bucket marker to see the wardrobe. Eli starts with an issue outfit and spares. Change out of a piece before sending it for washing. The laundry crew takes queued clothes on its scheduled run and returns them clean. The shop sells shirts, trousers and shoes. Cleaner, better-made clothes help Eli feel more settled and can affect a first impression.
+Open the locker and choose **Wardrobe**, or use the laundry bucket marker to go straight there. Eli starts with an issue outfit and spares. Use clean socks from the wardrobe when the activity is available. Change out of a piece before sending it for washing. The laundry crew takes queued clothes on its scheduled run and returns them clean. The shop sells shirts, trousers and shoes. Cleaner, better-made clothes help Eli feel more settled and can affect a first impression.
 
 The shower block usually opens two or three times a week. Check the wall timetable before going. The shower dot offers a water-only rinse, soap, body wash, or shampoo. All three products are separate items in the locker. Choosing a product uses one portion. A water-only rinse keeps the supplies for later. Some sessions have a maintenance shift beforehand.
 
@@ -153,11 +168,27 @@ The theft panel shows the rule for each challenge. Use the on-screen buttons or 
 
 Health drops faster when severe shortages overlap. Long periods of extreme distress and very low mood can lead to a fatal, offscreen crisis. Eli gives explicit warnings when he feels unsafe. Medical staff can ease an immediate crisis, and rest and company help him recover. When he dies, the doctor's first-person report uses the actual timeline, contributing needs, care received, and location.
 
-### Escape
+### Operation board and shared locker
 
-Open **Escape** between activities. The three routes are a solitary bid, a group bid and a confrontation. Each shows its base chance at Eli's current health, stamina and focus. Commit to enter the courtyard, then make a second decision. Returning voluntarily starts a one-day cooldown. Pressing on resolves after at least 12 game minutes. Decisions can affect exhaustion, exposure to force and the chance of escape. Success chances stay below 10%.
+The grounds are generated once per sentence. Hover over **Eli → Explore the grounds** between activities, day or night. Explore from the chalk arch, collect the diamond-shaped finds, and choose **Mark chart** to keep all the ground you have seen. Return to the arch with the satchel. A jailbreak uses those same walls, landmarks, caches and pins. A quiet survey leaves the defences alone. An alarm or capture changes the traps and patrols on future outings. Daylight, larger parties and unannounced individual room checks increase the risk. **Full chart** switches between local and overview maps.
 
-In a standard sentence, a failed solitary bid adds 2–5 days, a group bid 3–6 days and a confrontation 7–10 days. Police may use lethal force. Choosing to risk a fatal clash can also result in Eli killing an officer. The game presents casualties without graphic detail. The duty log and report record the decision, any force or casualties, and the outcome.
+In **Locker → Plan board**, choose the operation, edit attendance and assign duties and shares. Mark the next outing as a survey to bring briefed companions exploring. The board lists who still needs the latest draft. Recruit and dismiss people face to face. Whistle from Eli's dot to call available teammates to a group conversation. Read the draft aloud, or relay it to one person through their dot. Someone on shift or out of reach misses the meeting. Residents and officers sometimes offer information about room checks and patrol colours. Paid information can still be wrong. A teammate with an information assignment can spend shared credits or thread and will give you the news when you next speak.
+
+The **Team locker** grants one transfer session each game day. Move several items or credits before closing the ledger. NPC leaders control withdrawals. Eight keepsakes can be found in the grounds, including chalk, a chess rook, a patch, and a book of riddles. Use or store them under **Manage field finds**, or choose **Offer a gift** under **Let's make a deal** in conversation. Spare shirts, trousers and shoes are eligible gifts. The actual garment and its condition pass to the recipient.
+
+For a final operation, collect three brass seals and reach **X**. A jailbreak ends the sentence. A shop haul and treasury raid return goods or credits from the prison's stock. The vault needs a blue office seal or an alarm tile. The latter raises the alarm immediately. A survey returns through the starting arch. Anyone left behind faces detention. After a haul, distribute items and money individually or let the game apply the promised shares. Short-changing someone can cost trust, a crewmate, or a confrontation. An NPC leader handles their own settlement.
+
+The original synthesized music changes with the location, time, work, and arcade activity. Press **F8** anywhere or use **Session → Background music** to toggle the score independently of sound effects. The setting is remembered between sessions.
+
+The orientation TV has its own instrumental score, spoken English narration, and scene sounds. Pausing holds the soundtrack, seeking follows the tape position, and fast-forward and rewind play distinct reel sounds. **Voices and effects** controls narration, button clicks, movement, combat and activity sounds. **Background music** controls the score, including the tutorial theme. The bundled narration runs offline. To regenerate it with eSpeak NG, run `python3 tools/bake_orientation.py` from the source directory.
+
+### People, equipment and training
+
+Choose **Start a conversation** on a person's dot. Follow their replies into information, an exchange, a private meeting, or a group escape proposal. Ask what they can contribute, show your preparation, and invite them. Residents and officers can occasionally approach Eli with a trade when they need something they lack. A public visit can pass without an offer. Courage, sentence, and the relationship with Eli influence recruitment decisions. Officers differ over gifts and payments.
+
+At the exchange counter, choose the item from Eli's locker on the left and the item to request on the right. Propose a swap, offer credits, or give a gift. **Ask about equipment** opens the contact's available stock. Equipment appears with Eli's belongings. Firearms require ammunition, and each shot spends a round.
+
+The **gym** opens during common-area hours. Choose a station from the equipment dot and wait if another resident is using it. Completed sets build strength. A mat, hand weights, and a training pad support different sets in the cell. Hand weights and training pads are sold at the shop counter. In a confrontation, **Brace** reduces incoming damage and strengthens the next attack. More training unlocks Combination, Counter, and Guarded strike. Witnesses and the opponent's injuries affect disciplinary consequences.
 
 On Linux the default data directory is `$XDG_DATA_HOME/window-diary` or `~/.local/share/window-diary`. On Windows it is `%LOCALAPPDATA%\Window Diary`. Use `--data-dir DIRECTORY` to choose a different location, or `--seed NUMBER` to reproduce the initial seed. Saves live in the `saves/` folder under that directory. Use **Save** for six manual slots and **Load** to browse them and the rolling autosave. During ordinary play the game autosaves every three game hours and when you close the game. If an earlier `sentence.wd` is present, select **Earlier save**. Earlier saves continue with their original rules.
 

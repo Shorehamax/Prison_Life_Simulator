@@ -4,7 +4,8 @@
 namespace wd {
 enum class Command {
     None, ChooseDays, Begin, Action, Speed, Pause, Tab, Log, Report,
-    ClosePanel, Restart, Save, Load, OrbitHome, CloseCamera, Motion, Export, Help, Sound, Market, Escape, Pack, Buy, Page, WorkInput, Stop, Switch, Route, Commit, Decision, SentenceType, Supplies, Progress, BuySupply, Upgrades, Install, HealthReport, Schedule, ShopEnter, ShopLeave, ShopShelf, ShopPage, Trade, Permit, Quota, TheftStart, TheftChoice, Facility, Daily, DailyPage, DayReview, Book, Food, PublicTab, SelectInmate, Social, FileIncident, Pantry, SaveSlot, LoadSlot, People, PeopleTab, ChooseTopic, ChooseGood, OfferPrice, Contact, EditEstimate, GoodsPage, SellProperty, SellTab, SaleItem, Console, ConsoleRun, WorldObject, Locker, LockerTab, LockerPage, LockerSelect, HomeAction, RotaSelect, RotaFilter, WorkApply, ApplicationMode, AskWork, SessionMenu, ShopCounter, PersonMenu, MenuScroll, RemoveQueuedActivity, CanteenMenu, SelectDish, CollectTray, SitAtTable, RefuseWork, WorkForm, FormTab, FormPage, FormJob, FormChoice, FormMethod, FileWorkForm, Tutorial, TutorialPlay, TutorialSeek
+    ClosePanel, Restart, Save, Load, OrbitHome, CloseCamera, Motion, Export, Help, Sound, Market, Escape, Pack, Buy, Page, WorkInput, Stop, Switch, Route, Commit, Decision, SentenceType, Supplies, Progress, BuySupply, Upgrades, Install, HealthReport, Schedule, ShopEnter, ShopLeave, ShopShelf, ShopPage, Trade, Permit, Quota, TheftStart, TheftChoice, Facility, Daily, DailyPage, DayReview, Book, Food, PublicTab, SelectInmate, Social, FileIncident, Pantry, SaveSlot, LoadSlot, People, PeopleTab, ChooseTopic, ChooseGood, OfferPrice, Contact, EditEstimate, GoodsPage, SellProperty, SellTab, SaleItem, Console, ConsoleRun, WorldObject, Locker, LockerTab, LockerPage, LockerSelect, HomeAction, RotaSelect, RotaFilter, WorkApply, ApplicationMode, AskWork, SessionMenu, ShopCounter, PersonMenu, MenuScroll, RemoveQueuedActivity, CanteenMenu, SelectDish, CollectTray, SitAtTable, RefuseWork, WorkForm, FormTab, FormPage, FormJob, FormChoice, FormMethod, FileWorkForm,
+    Encounter, DealOffer, DealWant, DealCash, DealQuantity, MapDistrict, DealPage, DealDecline, SocialChoice, BidReply, DealSubmit, SetWanted, PlanBoard, PlanTab, PlanKit, PlanPerson, PlanOrder, PlanLaunch, FieldOpen, FieldDo, FieldIndex, FieldRecipient, FieldZoom, Music, Tutorial, TutorialPlay, TutorialShuttle, TutorialSkip, TutorialTimeline, TeamLocker
 };
 inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
     switch(action) {
@@ -15,8 +16,8 @@ inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
     }
 }
 struct Control { Rect box; Command command{}; int argument{}; };
-enum class Panel { None, Log, Report, Help, Market, Escape, Supplies, Progress, Upgrades, Health, Schedule, Daily, Pantry, SaveMenu, LoadMenu, People, Sell, Console, Locker, Bin, Object, Session, ShopCounter, CanteenMenu, WorkForm, Tutorial };
-inline constexpr std::array<float,6> tutorialBeats{0.f,8.f,18.f,28.f,39.f,52.f};
+enum class Panel { None, Log, Report, Help, Market, Escape, Supplies, Progress, Upgrades, Health, Schedule, Daily, Pantry, SaveMenu, LoadMenu, People, Sell, Console, Locker, Bin, Object, Session, ShopCounter, CanteenMenu, WorkForm, PlanBoard, Field, Tutorial, TeamLocker };
+inline constexpr std::array<float,16> tutorialBeats{0,13,28,42,56,71,87,102,119,133,147,161,176,191,209,224};
 struct Screen {
     int dayChoice=1, speed=1, group=0, scroll=0, focus=-1;
     bool paused{}, reduced{}, cameraClose{}, muted{}, audioAvailable{};
@@ -24,18 +25,27 @@ struct Screen {
     Tick reviewDay{}; int bookingPage{}, foodPage{}, publicTab{}, inmate=-1; bool noticePause{};
     std::string daysText="1"; unsigned packed{}; int activityPage{}, route=-1, shopShelf{}, shopPage{}; bool editDays{}, replaceDays{}, deathSentence{};
     std::array<std::string,8> saveSlots;
-    int confirmSave=-1, peopleTab{}, topic{}, good{}, goodsPage{}, offerPrice=3, saleKind{}, saleItem=-1;
+    int confirmSave=-1, peopleTab{}, topic{}, good{}, goodsPage{}, offerPrice=3, wanted{}, saleKind{}, saleItem=-1;
+    int dealOffer=Game::exchangeEmpty,dealWant=Game::exchangeEmpty;
+    Game::TradeBasket dealDraft{};
+    std::optional<Game::TradeBasket> dealCounter;
+    int mapDistrict{};
+    bool incomingBid{},haulDeferred{};
+    std::array<int,2> dealPages{};
+    std::string dealReply;
     bool editEstimate{}, devSpecs{};
     int lockerTab{}, lockerPage{}, lockerItem=-1, paperJob=-1, objectItem=-1, applicationMode{};
-    bool onlyWork{}, legacyControls{}, extrasMenu{}, tutorialPaused{};
-    float tutorialTime{};
+    bool onlyWork{}, legacyControls{}, extrasMenu{}, tutorialPaused{}, tutorialScrubbing{};
+    float tutorialTime{};unsigned tutorialSeek{};
+    int tutorialRate=1, planTab{},planKit{},planPerson{};bool musicMuted{},mapWide{};int fieldPage{},fieldActor{},fieldIndex{},fieldRecipient{};
     std::array<int,3> dishes{-1,-1,-1};
     Tick formDay=-1;
     int formTab{}, formPage{}, formJob=-1;
     std::array<int,serviceJobs> formChoices{};
     std::string estimateText="0", consoleInput;
     std::vector<std::string> consoleLines;
-    std::string notice;
+    std::string notice,fieldReply;
+    bool popupOpen() const {return panel!=Panel::None && panel!=Panel::Tutorial;}
 };
 class Interface {
 public:
@@ -44,12 +54,14 @@ public:
                  float mouseX,float mouseY,float endingTime,bool hasSave);
     void sceneMarkers(Frame& frame,const Game& game,const Screen& ui,float cursorX,float cursorY,float time);
     Control hit(float x,float y) const;
+    float tutorialSeekTime(float cursorX) const;
     void toggleWorldMenu(int key);
     bool dismissWorldMenu(float seconds=0.f);
     bool scrollWorld(float x,float y,int delta);
     void stepWorldMenu(int delta);
     const std::vector<Control>& controls() const { return controls_; }
 private:
+    friend class TutorialArt;
     struct Glyph { int x{},y{},w{},h{},left{},top{}; float advance{}; };
     using Typeface=std::array<Glyph,95>;
     std::array<Typeface,4> faces_;
@@ -75,6 +87,18 @@ private:
     void notes(const Game& game,const Screen& ui,Rect room);
     void sceneStatus(const Game& game,const Screen& ui,Rect room);
     void sceneMenus(Frame& frame,const Game& game,const Screen& ui,float time);
+    void illustratedCard(Rect box,Ink fill,float radius=9);
+    void portrait(float x,float ground,float scale,int actor,bool speaking,bool reduced,const Game* game=nullptr);
+    void fieldPanel(const Game& game,const Screen& ui,Rect bounds);
+    void planBoard(const Game& game,const Screen& ui,Rect room);
+    void arcadePanel(const Game& game,const Screen& ui,Rect room);
+    std::unordered_map<std::uint64_t,float> hoverLevels_;
+    std::chrono::steady_clock::time_point lastFrame_{};
+    float uiSeconds_{},uiDelta_{};
+    bool still_{};int seenPeopleTab_=-1,seenActor_=-1;float topicAt_{};
+    int boardTurn_=-1,boardRoute_=-1,shownRound_=-1;
+    float boardTime_{},roundTime_{};
+    std::array<int,guardCount+1> oldPawns_{},newPawns_{};
     void peoplePanel(const Game& game,const Screen& ui,Rect b);
     void tutorial(const Screen& ui,Rect screen);
     void workForm(const Game& game,const Screen& ui,Rect b);
@@ -92,6 +116,7 @@ private:
     int hoverPin_=-1, pinned_=-1, suppressed_=-1, menuOffset_{}, menuSize_{}, menuRows_{};
     float lastMenuHit_{};
     Rect menuBounds_{};
+    Rect tutorialTrack_{};
     Panel seenPanel_=Panel::None;
     std::chrono::steady_clock::time_point panelAt_{};
     int focus_=-1;

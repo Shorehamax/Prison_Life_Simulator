@@ -22,6 +22,7 @@ struct Garment {
     std::array<float,3> colour;
 };
 extern const std::array<Garment,garmentCount> garments;
+inline const char* clothingCondition(int soil) {return soil>4400 ? "Very dirty" : soil>1900 ? "Needs washing" : soil>680 ? "Worn" : "Fresh";}
 struct GarmentRecord {
     GarmentState state{};
     int soil{};

@@ -91,9 +91,12 @@ NoticeDay Game::arrangeServices(Tick day,NoticeDay plan,bool live) const {
             plan.work[stock]={std::max(255,end-workMinutes(A::Canteen)-12),end};
         }
     }
+    plan.renovation=renovationDistrict(day);
+    if(plan.renovation>=0) schedule(8,780);
     return plan;
 }
 std::string_view Game::assignmentReason(int job,const NoticeDay& plan) const {
+    if(job==8 && plan.renovation>=0) return "Renovate the marked passage. Finish the repair assignment to receive the amended floor plan.";
     if(job==laundryJob) return "Collect the bags, run the loads, and return clean clothes to the cells.";
     if(job==kitchenJob) return "Prepare the day's meal service. Finishing a shift can earn a packed soup.";
     if(refinedServices() && jobAt(job)==A::Canteen) return "Count and route the provisions before the first meal service.";
@@ -152,6 +155,7 @@ std::string_view Game::workDuty(int job,const NoticeDay& plan) const {
 std::string_view Game::assignmentTitle(int job,const NoticeDay& plan) const {
     const auto action=jobAt(job);
     if(refinedServices() && action==A::Canteen) return "Stock the canteen";
+    if(action==A::Repair && plan.renovation>=0) return "Passage renovation";
     if(action==A::Repair && plan.shower && plan.work[job].end<plan.shower.open) return "Service shower stalls";
     return info(action).label;
 }
@@ -285,7 +289,7 @@ void Game::decideApplications() {
         if(crew.eliApplied && !overlaps(applicantId)) {
             const auto method=crew.method;
             if(!hostile || method==ApplyMode::Standard) {
-                possibleBuy=method==ApplyMode::Payment && officer>=0 && (credits_>=5 || service_.priorityChits);
+                possibleBuy=method==ApplyMode::Payment && officer>=0 && !refusesPayment(officer) && (credits_>=5 || service_.priorityChits);
                 const int sponsor=possibleBuy ? 1350 : method==ApplyMode::Favour ? std::max(0,regard)*15 :
                     0;
                 // New workers still enter the pool. An open seat can go to a learner.
@@ -377,7 +381,7 @@ void Game::beginBookedService(int job,int end) {
     if(pending_) {log(Kind::Interrupted,*pending_,1);pending_.reset();}
     const Request r{task,++serial_};log(Kind::Requested,r);accept(r);
     const auto shower=service_.today.plan.shower;
-    shift_.showerMaintenance=task==A::Repair && shower && end<shower.open;
+    shift_.showerMaintenance=task==A::Repair && service_.today.plan.renovation<0 && shower && end<shower.open;
     shift_.canteenStock=refinedServices() && task==A::Canteen;
     const auto clockEnd=(calendarDay()*1440+end-480)*minuteSteps();
     task_.duration=std::max<Tick>(minuteSteps(),clockEnd-tick_-2*shiftTravelSteps);
@@ -417,6 +421,7 @@ void Game::coverShift(int job,int minute) {
     }
     if(minute<work.end-5) return;
     crew.completed=true;
+    if(job==8 && service_.today.plan.renovation>=0) renovateDistrict(service_.today.plan.renovation,crew.eliWorked);
     int finished=0;
     for(int id=0;id<inmateCount;++id) if(crew.residents[id] && prison_.people[id].alive() && !prison_.people[id].penalty) {
         auto& p=prison_.people[id];
@@ -473,6 +478,7 @@ void Game::settleServiceWork(Action job,bool completed) {
         record.experience+=105;
         record.skill=std::min(1700,record.skill+85);
         service_.today.crews[i].eliWorked=true;
+        if(i==8 && service_.today.plan.renovation>=0) renovateDistrict(service_.today.plan.renovation,true);
         if(i==kitchenJob) {
             const int dish=13+int(serviceRandom(7));
             prison_.pantry[dish]=std::min(99,prison_.pantry[dish]+1);
@@ -567,7 +573,7 @@ std::string Game::garmentCondition(int id) const {
     if(item.state==GS::Missing) return "At the shop";
     const bool wearing=service_.worn[int(garments[id].kind)]==id;
     std::string result=wearing ? "Wearing / " : "";
-    result+=item.soil>4400 ? "Very dirty" : item.soil>1900 ? "Needs washing" : item.soil>680 ? "Worn" : "Fresh";
+    result+=clothingCondition(item.soil);
     return result;
 }
 int Game::wasteCount(int category) const {
@@ -580,10 +586,11 @@ std::string Game::homeBarrier(HomeAction action,int value,bool planning) const {
         return "This interaction is unavailable.";
     if(action==HomeAction::Clinic) return clinicBarrier(ClinicCare(value));
     if(action==HomeAction::Transfer) {
-        if(value<int(PublicPlace::Cell) || value>int(PublicPlace::Infirmary) || value==int(PublicPlace::Corner))
+        if(value<int(PublicPlace::Cell) || value>int(PublicPlace::Gym) || value==int(PublicPlace::Corner))
             return "That destination is unavailable.";
         const auto destination=PublicPlace(value);
         const auto here=shopping() ? PublicPlace::Shop : publicPlace();
+        if(encounters_.trainingEnd) return "Leave the training station before walking out.";
         if(destination==here) return "Eli is already there.";
         if(confined() || inCorner() || shift_.job!=A::Count || escapeRoute_>=0 ||
             (marketStage_!=MarketStage::Away && !shopping()) || exitSceneProgress()<1.f ||

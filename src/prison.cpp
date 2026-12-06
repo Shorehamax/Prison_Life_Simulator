@@ -148,6 +148,7 @@ std::string Game::dailyNotice(Tick day) const {
         return pool[mixed(seed_+unsigned(day)*419u+unsigned(salt)*907u)%pool.size()];
     };
     std::ostringstream out;
+    if(plan.renovation>=0) out<<"Works notice / "<<planTargets[plan.renovation]<<" passage renovation. Apply for the repair crew. The drawing changes after work is completed.\n";
     out<<"Day "<<day+1<<" / Duty desk\n";
     out<<word(day==0 ? "notice_intake" : "notice_open",1)<<" ";
     const int mealCount=int(std::count_if(plan.meals.begin(),plan.meals.end(),[](TimeWindow w){return bool(w);}));
@@ -189,7 +190,7 @@ bool Game::facilityOpen(PublicPlace place) const {
     if(place==PublicPlace::Showers) return operations_ && prison_.plan.shower.contains(minute);
     if(place==PublicPlace::Dining) return mealIndex(prison_.plan,minute)>=0;
     if(place==PublicPlace::Shop) return prison_.plan.shop.contains(minute);
-    if(place==PublicPlace::Common) return prison_.plan.common.contains(minute);
+    if(place==PublicPlace::Common || place==PublicPlace::Gym) return prison_.plan.common.contains(minute);
     return true;
 }
 std::string Game::facilityBarrier(PublicPlace place) const {
@@ -204,7 +205,7 @@ std::string Game::facilityBarrier(PublicPlace place) const {
 }
 void Game::visitPublic(PublicPlace place) {
     if(phase_!=Phase::Playing || !communal_ || theft_.item>=0) return;
-    if(place!=PublicPlace::Cell && place!=PublicPlace::Dining && place!=PublicPlace::Common && place!=PublicPlace::Showers && place!=PublicPlace::Infirmary) return;
+    if(place!=PublicPlace::Cell && place!=PublicPlace::Dining && place!=PublicPlace::Common && place!=PublicPlace::Showers && place!=PublicPlace::Infirmary && place!=PublicPlace::Gym) return;
     if(inCorner()) return;
     if(place==PublicPlace::Cell ? (prison_.place==PublicPlace::Cell || prison_.plate>=0 || (prison_.place==PublicPlace::Infirmary && visit_.stage!=Stage::Idle)) : !facilityBarrier(place).empty()) return;
     input_.push_back({tick_,A::Count,15,int(place)});
@@ -391,6 +392,7 @@ void Game::openMeal(int service) {
     prison_.mealService=service;prison_.queueAhead=-1;prison_.queued=false;
     prison_.mealReady=false;prison_.freeClaimed=0;prison_.serverCursor=0;
     prison_.servedResidents.reset();
+    for(auto& tray:residentTrays_) tray.fill(-1);
     if(refinedServices() && prison_.plate<0 && !needsDiningTable()) service_.tray={};
     if(service<0) return;
     int meal=service==0 ? int(prisonRandom(3)) : 2+int(prisonRandom(11));
@@ -686,6 +688,7 @@ void Game::updatePrisoners(int minute) {
         int food=prison_.mealMenu[category==0 ? (id%2) : category+1];
         if(prison_.foodStock[food]<=0 && category==0) food=prison_.mealMenu[1-id%2];
         if(prison_.foodStock[food]<=0) continue;
+        residentTrays_[id][category]=food;
         --prison_.foodStock[food];--prison_.portions[category];fed=true;
         person.hunger=std::min(10000,person.hunger+foods[food].hunger);
         person.thirst=std::min(10000,person.thirst+foods[food].hydration);
@@ -694,6 +697,7 @@ void Game::updatePrisoners(int minute) {
         const auto main=prison_.mealMenu[id%2];
         const auto& dish=foods[main];
         if(person.earnings>=dish.price && prison_.foodStock[main]>0) {
+            residentTrays_[id][0]=main;
             person.earnings-=dish.price;prison_.wallet+=dish.price;--prison_.foodStock[main];fed=true;
             person.hunger=std::min(10000,person.hunger+dish.hunger);
             person.thirst=std::min(10000,person.thirst+dish.hydration);

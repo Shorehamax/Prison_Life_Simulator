@@ -114,13 +114,13 @@ bool Game::diningTableFree(int table) const {
     return occupied<(table+1)*4 || table>=tableCount-2;
 }
 
-std::vector<int> Game::canteenDishes(int category,bool extras) const {
+std::vector<int> Game::canteenDishes(int category,bool extras,bool displayStock) const {
     std::vector<int> out;
     if(category<0 || category>3 || prison_.mealService<0) return out;
     const auto add=[&](int id) {
         if(id<0 || prison_.foodStock[id]<=0 || std::ranges::find(out,id)!=out.end()) return;
-        if(extras ? (credits_>=foods[id].price && prison_.pantry[id]<99) :
-            (category<3 && prison_.portions[category]>0 && !(prison_.freeClaimed&(1<<category))))
+        if(displayStock || (extras ? (credits_>=foods[id].price && prison_.pantry[id]<99) :
+            (category<3 && prison_.portions[category]>0 && !(prison_.freeClaimed&(1<<category)))))
             out.push_back(id);
     };
     if(category==0) {add(prison_.mealMenu[0]);add(prison_.mealMenu[1]);}
