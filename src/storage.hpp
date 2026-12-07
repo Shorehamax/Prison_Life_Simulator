@@ -7,7 +7,7 @@
 namespace wd {
 
 enum class StorageSite { Cell, Carry, Team };
-enum class StorageKind { Food, Property, Supply, Wash, Garment, Gear, Trade, Find, Note };
+enum class StorageKind { Food, Property, Supply, Wash, Garment, Gear, Trade, Find, Note, Operation };
 enum class StorageAction { Enable, Move, MoveStack, Purchase, OrderCapacity, Eat };
 constexpr int storageId(StorageKind kind,int item) {return int(kind)*65536+item;}
 constexpr StorageKind storageKind(int id) {return StorageKind(id/65536);}

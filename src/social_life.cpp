@@ -214,7 +214,8 @@ void Game::socialAction(int code) {
         if(m.topicDay[topic]==calendarDay()+1) line=socialWords(id,"chat_again")+" "+line;
         s.stage=ChatStage::Talking;tellContact(id,std::move(line));return;
     }
-    if(s.stage!=ChatStage::Talking || (action!=SocialMove::Listen && action!=SocialMove::Ask && action!=SocialMove::Dismiss)) return;
+    const bool share=atlas_.board.enabled && action==SocialMove::ShareThought;
+    if(s.stage!=ChatStage::Talking || (!share && action!=SocialMove::Listen && action!=SocialMove::Ask && action!=SocialMove::Dismiss)) return;
     record();s.stage=ChatStage::Answered;
     if(action==SocialMove::Dismiss) {
         setContactRegard(id,-3-(c.personality==3));m.quietUntil=tick_+45*minuteSteps();
@@ -224,7 +225,9 @@ void Game::socialAction(int code) {
         setContactRegard(id,1+(action==SocialMove::Ask && c.personality==4));m.lastReward=tick_;
     }
     m.topicDay[s.topic]=calendarDay()+1;
-    auto reply=socialWords(id,std::string(action==SocialMove::Ask ? "more_" : "heard_")+topicKeys[s.topic]);
+    const auto prefix=share ? "personal_" : atlas_.board.enabled && action==SocialMove::Ask && atlas_.chatTurns>0 ? "deep_" :
+        action==SocialMove::Ask ? "more_" : "heard_";
+    auto reply=socialWords(id,std::string(prefix)+topicKeys[s.topic]);
     if(atlas_.enabled) {
         ++atlas_.chatTurns;
         auto& note=atlas_.notes[id];
@@ -232,7 +235,8 @@ void Game::socialAction(int code) {
         const int interest=int(mixSeed(seed_+id*691u+c.generation*83u+s.topic*137u)%8);
         note.observation=smallTopics[s.topic];
         note.observation+=interest>=3 || c.regard>18 ? " seemed to hold their interest." : " may be a touchy subject.";
-        const int patience=std::clamp(2+interest/3+c.regard/28-(atWork() ? 1 : 0),1,6);
+        const int patience=std::clamp(2+interest/3+c.regard/28-(atWork() ? 1 : 0)+
+            (atlas_.board.enabled && c.regard>15 ? 2 : 0),1,atlas_.board.enabled ? 8 : 6);
         if(atlas_.chatTurns>=patience) {
             s.stage=ChatStage::Answered;
             reply+=' ';reply+=socialWords(id,"chat_bye");

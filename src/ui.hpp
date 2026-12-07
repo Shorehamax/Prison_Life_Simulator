@@ -1,11 +1,12 @@
 #pragma once
 #include "scene.hpp"
 #include <chrono>
+#include <algorithm>
 namespace wd {
 enum class Command {
     None, ChooseDays, Begin, Action, Speed, Pause, Tab, Log, Report,
     ClosePanel, Restart, Save, Load, OrbitHome, CloseCamera, Motion, Export, Help, Sound, Market, Escape, Pack, Buy, Page, WorkInput, Stop, Switch, Route, Commit, Decision, SentenceType, Supplies, Progress, BuySupply, Upgrades, Install, HealthReport, Schedule, ShopEnter, ShopLeave, ShopShelf, ShopPage, Trade, Permit, Quota, TheftStart, TheftChoice, Facility, Daily, DailyPage, DayReview, Book, Food, PublicTab, SelectInmate, Social, FileIncident, Pantry, SaveSlot, LoadSlot, People, PeopleTab, ChooseTopic, ChooseGood, OfferPrice, Contact, EditEstimate, GoodsPage, SellProperty, SellTab, SaleItem, Console, ConsoleRun, WorldObject, Locker, LockerTab, LockerPage, LockerSelect, HomeAction, RotaSelect, RotaFilter, WorkApply, ApplicationMode, AskWork, SessionMenu, ShopCounter, PersonMenu, MenuScroll, RemoveQueuedActivity, CanteenMenu, SelectDish, CollectTray, SitAtTable, RefuseWork, WorkForm, FormTab, FormPage, FormJob, FormChoice, FormMethod, FileWorkForm,
-    Encounter, DealOffer, DealWant, DealCash, DealQuantity, MapDistrict, DealPage, DealDecline, SocialChoice, BidReply, DealSubmit, SetWanted, PlanBoard, PlanTab, PlanKit, PlanPerson, PlanOrder, PlanLaunch, FieldOpen, FieldDo, FieldIndex, FieldRecipient, FieldZoom, Music, Tutorial, TutorialPlay, TutorialShuttle, TutorialSkip, TutorialTimeline, TeamLocker, GalleryHelp, GalleryCrewOffset, GalleryInventory, PackTab, PackPage, Inventory, StorageItem, StorageScroll, StorageAction, DeliveryChoice, StorageOrder, PrisonMap, MapFloor, ProfileActor, ProfilePage, DealCatalog
+    Encounter, DealOffer, DealWant, DealCash, DealQuantity, MapDistrict, DealPage, DealDecline, SocialChoice, BidReply, DealSubmit, SetWanted, PlanBoard, PlanTab, PlanKit, PlanPerson, PlanOrder, PlanLaunch, FieldOpen, FieldDo, FieldIndex, FieldRecipient, FieldZoom, Music, Tutorial, TutorialPlay, TutorialShuttle, TutorialSkip, TutorialTimeline, TeamLocker, GalleryHelp, GalleryCrewOffset, GalleryInventory, PackTab, PackPage, Inventory, StorageItem, StorageScroll, StorageAction, DeliveryChoice, StorageOrder, PrisonMap, MapFloor, ProfileActor, ProfilePage, DealCatalog, OperationDo, OperationMember, OperationPage, OperationSupply, OperationShare, DealRow, DealScroll, DealClear, InfoMode, InfoPick, InfoRow, InfoCash, InfoScroll, InfoClear, InfoSend, InfoPass
 };
 inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
     switch(action) {
@@ -18,6 +19,8 @@ inline std::optional<ActivityOrder> activityOrder(HomeAction action,int value) {
 struct Control { Rect box; Command command{}; int argument{}; };
 enum class Panel { None, Log, Report, Help, Market, Escape, Supplies, Progress, Upgrades, Health, Schedule, Daily, Pantry, SaveMenu, LoadMenu, People, Sell, Console, Locker, Bin, Object, Session, ShopCounter, CanteenMenu, WorkForm, PlanBoard, Field, Tutorial, TeamLocker, GalleryHelp, GalleryPack, Storage };
 inline constexpr std::array<float,16> tutorialBeats{0,13,28,42,56,71,87,102,119,133,147,161,176,191,209,224};
+// The information table uses the existing single-item or credit agreement.
+constexpr int infoClinic=5,infoSketch=6,infoDistrict=7,infoWorkBase=32,infoCurrency=int(Goods::Count),infoRowStride=infoCurrency+1;
 struct Screen {
     int dayChoice=1, speed=1, group=0, scroll=0, focus=-1;
     bool paused{}, reduced{}, cameraClose{}, muted{}, audioAvailable{};
@@ -31,6 +34,7 @@ struct Screen {
     std::optional<Game::TradeBasket> dealCounter;
     int mapDistrict{},galleryCrewOffset{};
     int mapFloor=-1,profileActor=-1,profilePage{};
+    int operationMember=eliSlot,operationPage{},operationSupply{};
     int packActor=eliSlot,packTab{},packPage{};
     StorageSite delivery=StorageSite::Cell, storageSite=StorageSite::Cell;
     std::array<int,2> storageScroll{};
@@ -38,9 +42,15 @@ struct Screen {
     float grabbedX{},grabbedY{};
     bool dragStack{};
     bool incomingBid{},haulDeferred{};
+    std::array<int,4> tradeScroll{};
+    int draggedDeal=-1;
     std::array<int,2> dealPages{};
     int dealCatalog=-1,dealCatalogPage{};
     std::string dealReply;
+    int infoMode{},infoSelection=-1,infoItem=-1,infoCredits{},draggedInfo=-1;
+    std::array<int,3> infoScroll{};
+    bool infoFinished{};
+    std::string infoReply;
     bool editEstimate{}, devSpecs{};
     int lockerTab{}, lockerPage{}, lockerItem=-1, paperJob=-1, objectItem=-1, applicationMode{};
     bool onlyWork{}, legacyControls{}, extrasMenu{}, tutorialPaused{}, tutorialScrubbing{};
@@ -62,6 +72,7 @@ public:
                  float mouseX,float mouseY,float endingTime,bool hasSave);
     void sceneMarkers(Frame& frame,const Game& game,const Screen& ui,float cursorX,float cursorY,float time);
     Control hit(float x,float y) const;
+    int operationShareAt(float x) const {return std::clamp(int((x/scale_-opSlider_.x)*100/opSlider_.w+.5f),0,100);}
     float tutorialSeekTime(float cursorX) const;
     void toggleWorldMenu(int key);
     bool dismissWorldMenu(float seconds=0.f);
@@ -72,6 +83,10 @@ public:
     void holdWorldScroll() {menuTarget_=menuOffset_;}
     std::optional<StorageSite> storageDrop(float x,float y) const;
     int storageMaxOffset(int index) const {return storageMaxOffset_.at(index);}
+    int tradeLaneAt(float x,float y) const;
+    int tradeMaxOffset(int lane) const {return tradeMaxOffset_.at(lane);}
+    int infoLaneAt(float x,float y) const;
+    int infoMaxOffset(int lane) const {return infoMaxOffset_.at(lane);}
     std::optional<int> scrollGalleryCrew(float x,float y,int offset,int delta) const;
     bool stepWorldMenu(float rows);
     const std::vector<Control>& controls() const { return controls_; }
@@ -106,6 +121,8 @@ private:
     void portrait(float x,float ground,float scale,int actor,bool speaking,bool reduced,const Game* game=nullptr);
     void fieldPanel(const Game& game,const Screen& ui,Rect bounds);
     void planBoard(const Game& game,const Screen& ui,Rect room);
+    void operationBoard(const Game& game,const Screen& ui,Rect room);
+    Rect opSlider_{};
     void arcadePanel(const Game& game,const Screen& ui,Rect room);
     void galleryPanel(const Game& game,const Screen& ui,Rect room);
     void prisonMapPanel(const Game& game,const Screen& ui,Rect room);
@@ -127,6 +144,12 @@ private:
     struct FeedPlayback {Tick start=-1;unsigned serial{};float shownAt{};};
     std::array<FeedPlayback,actorCount+1> feeds_;
     void peoplePanel(const Game& game,const Screen& ui,Rect b);
+    void tradeTable(const Game& game,const Screen& ui,Rect box);
+    void informationTable(const Game& game,const Screen& ui,Rect box);
+    std::array<Rect,3> infoBounds_{};
+    std::array<int,3> infoMaxOffset_{};
+    std::array<Rect,4> tradeBounds_{};
+    std::array<int,4> tradeMaxOffset_{};
     void tutorial(const Screen& ui,Rect screen);
     void workForm(const Game& game,const Screen& ui,Rect b);
     void timetablePaper(const Game& game,const Screen& ui,Rect b);

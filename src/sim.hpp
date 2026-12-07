@@ -279,6 +279,13 @@ public:
     bool storageEnabled() const {return storage_.enabled;}
     const PrisonMap& prisonMap() const {return atlas_;}
     std::string mapAction(int command);
+    std::string operationAction(int code);
+    std::string operationBarrier() const;
+    bool operationKnows(int room) const;
+    bool operationFollows(int actor) const;
+    bool operationHas(int actor,int item) const;
+    int operationStock(int task) const;
+    static int operationItem(int task);
     std::string mapEntryBarrier() const;
     int mapRoomAtDoor() const;
     bool mapRoomUnlocked(int room) const;
@@ -290,6 +297,7 @@ public:
     int mapDanger() const;
     std::string mapDoorStatus(int room) const;
     bool mapVisible(int floor,MapPoint point) const;
+    bool mapCameraSees(const PrisonCamera& camera,MapPoint point) const;
     bool mapCharted(int floor,MapPoint point) const;
     bool hasFittingOrder(int index) const {return storage_.fittingOrders.test(index);}
     int storageTier(StorageSite site) const;
@@ -481,7 +489,7 @@ public:
         std::optional<TradeBasket> counter;
         bool accepted{};
     };
-    enum class SocialMove { Open, Listen, Ask, Dismiss, Insist, Leave, PassOffer, Topic, Disagree=20, ChangeSubject };
+    enum class SocialMove { Open, Listen, Ask, Dismiss, Insist, Leave, PassOffer, Topic, Disagree=20, ChangeSubject, ShareThought };
     static constexpr std::array smallTopics{"Food","Music","Sport","Work","Weather","Family","Books","Old neighbourhoods"};
     static constexpr int socialCode(int actor,SocialMove move,int topic=0) {return actor*32+int(move)+topic;}
     enum class ChatStage { Closed, Choosing, Talking, Refused, Answered };
@@ -510,6 +518,10 @@ public:
     static int exchangeCode(int actor,int offered,int wanted,int cash) {return (actor<<22)|(offered<<16)|(wanted<<10)|(std::clamp(cash,-511,511)+511);}
     void exchangeDeal(int code);
     bool trading() const {return trading_;}
+    bool tradeTable() const {return tradeTable_;}
+    bool tradeWilling(int actor) const;
+    int tradeMoney(int actor,bool mine) const;
+    static int exchangeStorageId(int item);
     std::vector<int> exchangeOptions(int actor,bool mine) const;
     std::string exchangeLabel(int id) const;
     std::string exchangeCondition(int actor,int id,bool mine,int first=0,int count=1) const;
@@ -611,6 +623,11 @@ public:
     std::uint64_t digest() const;
 private:
     void buildPrisonMap();
+    void tickOperationBoard();
+    void settleOperationBoard(bool success,bool caught);
+    void normalizeOperationShares(int excluded=-1);
+    void giveOperationSupply(int actor,StoredItem item);
+    void rememberOperationRoute(int actor,int room);
     void tickPrisonMap();
     void mapConstruction(bool playerWorked,bool annex=false);
     void buildPrisonWings();
@@ -801,7 +818,10 @@ private:
     Encounters encounters_{};
     PlanState plan_{};
     FieldBook field_{};
-    bool trading_{};
+    bool trading_{},tradeTable_{};
+    int exchangeCarried(int item) const;
+    int exchangeWear(int actor,int item,bool mine,int copy=0) const;
+    int exchangeCarryId(int item) const;
     SocialLife socialLife_;
     void socialMinute(int minute);
     bool draftBid(int actor);

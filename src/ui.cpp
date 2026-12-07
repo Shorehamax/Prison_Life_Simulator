@@ -750,6 +750,7 @@ void Interface::notes(const Game& game,const Screen&,Rect room) {
         label(b.x+65,b.y+44+18*i,lines[i],16,pale,3);
 }
 void Interface::planBoard(const Game& g,const Screen& ui,Rect b) {
+    if(g.prisonMap().board.enabled) {operationBoard(g,ui,b);return;}
     const auto& p=g.plan();
     const float x=b.x+23,w=b.w-46,top=b.y+76,third=(w-12)/3,half=(w-8)/2;
     const bool storageOnly=ui.panel==Panel::TeamLocker;
@@ -912,9 +913,10 @@ void Interface::fieldPanel(const Game& g,const Screen& ui,Rect b) {
         }
         y+=123;
         select(idx,int(seats.size()),name(focus)+(focus==eliSlot ? " / Chair" : " / At the table"),Command::FieldIndex);
-        caption(std::to_string(f.present.size())+" of "+std::to_string(roster.size()-1)+" teammates answered. "+(f.surveyDraft ? "Survey" : planTargets[p.kind])+" / "+escapeNames[p.method]+".",evergreen);
-        if(!f.present.empty()) row("Read out the operation, duties and shares",F::Brief,eliSlot);
-        button({x,y,half,29},"Review attendance and cuts",Command::FieldOpen,4*64+focus);
+        if(g.prisonMap().board.enabled) caption(std::to_string(f.present.size())+" teammates answered the whistle.",evergreen);
+        else caption(std::to_string(f.present.size())+" of "+std::to_string(roster.size()-1)+" teammates answered. "+(f.surveyDraft ? "Survey" : planTargets[p.kind])+" / "+escapeNames[p.method]+".",evergreen);
+        if(!g.prisonMap().board.enabled && !f.present.empty()) row("Read out the operation, duties and shares",F::Brief,eliSlot);
+        button({x,y,half,29},g.prisonMap().board.enabled ? "Open operation board" : "Review attendance and cuts",Command::FieldOpen,4*64+focus);
         if(focus!=eliSlot) button({x+half+8,y,half,29},"Speak to "+name(focus),Command::FieldOpen,64+focus);
         y+=37;caption(focus!=eliSlot && !p.members[focus].update.empty() ? p.members[focus].update : f.said);
     } else if(ui.fieldPage==1) {
@@ -1181,8 +1183,9 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
         label(x,start+20,"Choose someone to see the conversation, trade and meeting options.",13,faded);
         return;
     }
+    const bool tradeAvailable=!g.tradeTable() || g.tradeWilling(actor);
     constexpr std::array sections{"Talk","Information","Trade","Private meeting"};
-    for(int i=0;(ui.legacyControls || !g.operations()) && i<4;++i)
+    for(int i=0;(ui.legacyControls || !g.operations()) && i<4;++i) if(i!=2 || tradeAvailable)
         button({x+i*(col+gap),tabs,col,28},sections[i],Command::PeopleTab,i,ui.peopleTab==i,true);
     const bool illustrated=g.operations() && !ui.legacyControls;
     if(illustrated) {
@@ -1213,9 +1216,13 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
                     g.publicPlace()==PublicPlace::Common && !g.isWarden(actor) ? "Talk or play ball" : "How are you holding up?";
                 const auto plan=g.proposesEscape(actor) ? "Tell me about your plan." :
                     g.isWarden(actor) ? "Ask about operations" : "Have you thought about getting out?";
-                for(auto [title,n]:{std::pair{greeting,0},{"Can I ask you something?",1},{"Let's make a deal.",2},
-                    {g.inCorner() ? "About this meeting..." : "Can we talk somewhere private?",3},{plan,5}})
-                    choice(title,Command::PeopleTab,n);
+                const bool waitingQuestion=g.question().actor==actor;
+                const bool questionGreeting=waitingQuestion && g.invitation().actor!=actor;
+                choice(greeting,Command::PeopleTab,questionGreeting ? 1 : 0);
+                if(!questionGreeting) choice(waitingQuestion ? "About your question..." : "Can I ask you something?",Command::PeopleTab,1);
+                if(tradeAvailable) choice("Let's make a deal.",Command::PeopleTab,2);
+                choice(g.inCorner() ? "About this meeting..." : "Can we talk somewhere private?",Command::PeopleTab,3);
+                choice(plan,Command::PeopleTab,5);
                 choice("Start a confrontation",Command::Encounter,encounterCode(EncounterAction::Fight,actor));
             } else if(ui.peopleTab==7) {
                 using Move=Game::SocialMove;using Stage=Game::ChatStage;const auto& life=g.socialLife();
@@ -1230,6 +1237,7 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
                     constexpr std::array rude{"Spare me the menu review.","Your taste sounds dreadful.","That's why nobody picked you.","Sounds like you just complain.","Fascinating. A person saw a cloud.","No wonder they want a break.","Did you actually finish a book?","Glad I never lived there."};
                     speak(listen[life.topic],Move::Listen);speak(ask[life.topic],Move::Ask);speak(rude[life.topic],Move::Dismiss);
                     if(g.prisonMap().enabled) {
+                        if(g.prisonMap().board.enabled) speak("Share a thought of your own",Move::ShareThought);
                         speak("I see it differently.",Move::Disagree);
                         speak("Change the subject",Move::ChangeSubject);
                     }
@@ -1282,6 +1290,9 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
             label(x,start+54,std::string("Invitation / ")+meetingNames[g.invitation().reason],15,dark,1);
             act({x,start+64,half,28},"Accept invitation",CommunityAction::Accept);
             act({x+half+6,start+64,half,28},"Decline",CommunityAction::Decline);
+        } else if(illustrated && g.question().actor==actor) {
+            label(x,start+54,"They have a question for Eli.",14,dark,1);
+            button({x,start+64,w,32},"Answer or discuss an exchange",Command::PeopleTab,1,false,true,true);
         } else if(g.question().actor==actor) {
             label(x,start+52,std::string("Asked about ")+infoNames[g.question().topic]+(g.question().topic==2 ? " (hundreds of portions)" : ""),14,dark,1);
             button({x,start+61,half,30},"Estimate / "+ui.estimateText+(ui.editEstimate ? "|" : ""),Command::EditEstimate,0,ui.editEstimate,true);
@@ -1291,6 +1302,8 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
             act({x,start+161,half,30},"Answer for "+std::to_string(ui.offerPrice)+" cr",CommunityAction::Answer,0,true);
             act({x+half+6,start+161,half,30},"Answer in exchange for item",CommunityAction::Answer,1);
         }
+        if(illustrated && g.field().enabled)
+            button({x,start+239,w,32},"Offer a gift",Command::FieldOpen,128+actor,false,true);
         if(g.incidentOpen() && (!illustrated || g.isWarden(actor)))
             button({x,start+199,w,32},"File an incident report",Command::FileIncident,0,false,true);
     } else if(ui.peopleTab==1) {
@@ -1334,98 +1347,7 @@ void Interface::peoplePanel(const Game& g,const Screen& ui,Rect b) {
                     Command::FieldOpen,64+actor,false,true);
         }
     } else if(ui.peopleTab==2 && illustrated && g.trading()) {
-        const float top=start+2,third=(w-10)/3;
-        const bool pending=ui.dealCounter.has_value();
-        const auto& terms=pending ? *ui.dealCounter : ui.dealDraft;
-        auto slip=[&](float left,int side) {
-            const bool mine=side==0;
-            const auto& amounts=mine ? terms.give : terms.want;
-            const int cash=mine ? terms.pay : terms.charge;
-            const float right=left+half;
-            auto items=g.exchangeOptions(actor,mine);
-            if(items.size()>1) items.erase(items.begin());
-            illustratedCard({left,top,half,220},ink(mine ? 0xe8cfab : 0xc3d6c5));
-            label(left+12,top+20,mine ? "FROM ELI" : "FROM "+g.personName(actor),13,evergreen,1);
-            if(!pending && ui.dealCatalog==side) {
-                constexpr int rows=6;
-                const int pages=(int(items.size())+rows-1)/rows;
-                const int page=std::clamp(ui.dealCatalogPage,0,pages-1);
-                button({right-67,top+6,58,21},"Cancel",Command::DealCatalog,-1,false,true);
-                for(int j=0;j<rows && j+page*rows<int(items.size());++j) {
-                    const int id=items[j+page*rows];
-                    if(id==Game::exchangeEmpty) break;
-                    const float y=top+34+j*25.f;
-                    const Rect row{left+10,y,half-20,22};
-                    const bool hover=bind(row,mine ? Command::DealOffer : Command::DealWant,id);
-                    round(row,3,hover ? ink(0xe2b680) : ink(0xfcf0d7));
-                    auto title=g.exchangeLabel(id);
-                    while(title.size()>1 && measure(title,12,1)>half-116) title.pop_back();
-                    if(title!=g.exchangeLabel(id)) title+="...";
-                    label(left+17,y+15,title,12,dark,1);
-                    const auto count=std::to_string(g.exchangeStock(actor,id,mine))+" held";
-                    label(right-17-measure(count,11,1),y+15,count,11,evergreen,1);
-                }
-                if(page>0) button({left+10,top+188,61,22},"Earlier",Command::DealCatalog,2*(page-1)+side,false,true);
-                if(page+1<pages) button({right-71,top+188,61,22},"More",Command::DealCatalog,2*(page+1)+side,false,true);
-                return Game::exchangeEmpty;
-            }
-            std::vector<int> lines;
-            const auto& initial=mine ? ui.dealDraft.give : ui.dealDraft.want;
-            for(int id=0;id<Game::exchangeEmpty;++id) if(amounts[id] || (pending && initial[id])) lines.push_back(id);
-            int pages=std::max(1,(int(lines.size())+2)/3),page=std::clamp(ui.dealPages[side],0,pages-1);
-            if(pages>1) {
-                button({right-82,top+5,31,19},"<",Command::DealPage,2*((page+pages-1)%pages)+side,false,true);
-                button({right-46,top+5,31,19},">",Command::DealPage,2*((page+1)%pages)+side,false,true);
-            }
-            if(lines.empty()) label(left+12,top+44,"No items on this slip",13,faded);
-            for(int j=0;j<3 && page*3+j<int(lines.size());++j) {
-                int id=lines[page*3+j];
-                auto condition=g.exchangeCondition(actor,id,mine,0,amounts[id]);
-                if(ui.incomingBid && amounts[id]>g.exchangeStock(actor,id,mine)) condition="Unavailable";
-                auto title=std::to_string(amounts[id])+" x "+g.exchangeLabel(id);
-                if(pending && initial[id]!=amounts[id]) title+=" (was "+std::to_string(initial[id])+")";
-                label(left+12,top+45+j*18,title,13,pending && initial[id]!=amounts[id] ? reddish : dark,1);
-                if(!condition.empty()) label(right-88,top+45+j*18,condition,11,faded);
-            }
-            rule(left+10,top+90,half-20,ink(0xa49176));
-            auto it=std::find(items.begin(),items.end(),mine ? ui.dealOffer : ui.dealWant);
-            int index=it==items.end() ? 0 : int(it-items.begin()),id=items[index],count=int(items.size());
-            if(!pending && id!=Game::exchangeEmpty) {
-                auto cmd=mine ? Command::DealOffer : Command::DealWant;
-                button({left+9,top+99,28,23},"<",cmd,items[(index+count-1)%count],false,true);
-                button({right-37,top+99,28,23},">",cmd,items[(index+1)%count],false,true);
-                const auto name=g.exchangeLabel(id);
-                button({left+43,top+99,half-86,23},name,Command::DealCatalog,side,false,true);
-                const auto condition=g.exchangeCondition(actor,id,mine,std::min(amounts[id],g.exchangeStock(actor,id,mine)-1));
-                label(left+12,top+143,std::to_string(g.exchangeStock(actor,id,mine))+" held"+(condition.empty() ? "" : " / "+condition),12,faded);
-                if(amounts[id]>0) button({right-117,top+126,55,24},"Remove",Command::DealQuantity,id*4+side*2,false,true);
-                if(amounts[id]<g.exchangeStock(actor,id,mine)) button({right-58,top+126,48,24},"Add",Command::DealQuantity,id*4+side*2+1,false,true);
-            } else if(pending) label(left+12,top+126,"Proposed by "+g.personName(actor),13,evergreen,1);
-            auto cashLine=std::to_string(cash)+" credits";
-            const int oldCash=mine ? ui.dealDraft.pay : ui.dealDraft.charge;
-            if(pending && oldCash!=cash) cashLine+=" (was "+std::to_string(oldCash)+")";
-            label(left+12,top+191,cashLine,16,pending && oldCash!=cash ? reddish : dark,1);
-            if(!pending) for(int n=0;n<3;++n)
-                button({right-120+n*37.f,top+173,33,25},std::array{"-1","+1","+5"}[n],Command::DealCash,side*4+n,false,true);
-            return id;
-        };
-        slip(x,0);int wanted=slip(x+half+6,1);
-        if(ui.dealCatalog>=0 && !pending) return;
-        if(ui.incomingBid) {
-            const bool first=pending && terms.encode()==g.socialLife().bid.encode();
-            button({x,top+228,third,30},pending ? (first ? "Accept offer" : "Accept counteroffer") : "Send my counteroffer",Command::DealSubmit,0,false,true,true);
-            if(pending) button({x+third+5,top+228,third,30},"Make a counteroffer",Command::BidReply,1,false,true);
-            button({x+2*(third+5),top+228,third,30},"Decline trade",Command::BidReply,0,false,true);
-        } else if(pending) {
-            button({x,top+228,half,30},"Accept counteroffer",Command::DealSubmit,0,false,true,true);
-            button({x+half+6,top+228,half,30},"Decline and revise",Command::DealDecline,0,false,true);
-        } else {
-            button({x,top+228,w,30},"Propose trade",Command::DealSubmit,0,false,true,true);
-            button({x,top+266,third,25},"Offer a gift",Command::FieldOpen,128+actor,false,true);
-            button({x+third+5,top+266,third,25},"Ask about gear",Command::PeopleTab,6,false,true);
-            if(!g.isWarden(actor) && wanted<int(Goods::Count))
-                button({x+2*(third+5),top+266,third,25},"Risk taking item",Command::Contact,int(CommunityAction::TakeFrom)*8+3,false,true);
-        }
+        tradeTable(g,ui,b);return;
     } else if(ui.peopleTab==2 && illustrated) {
         const float cardH=102.f, cy=start+5;
         illustratedCard({x,cy,half,cardH},ink(0xe8cfab));
@@ -2039,7 +1961,9 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
     const auto p=ending && ui.panel==Panel::None ? Panel::Report : ui.panel;
     if(p==Panel::None) return;
     const bool modern=g.operations() && !ui.legacyControls;
-    const float width=modern ? std::min(p==Panel::WorkForm ? 828.f : 698.f,room.w-48) : room.w-44;
+    const bool tradingTable=modern && p==Panel::People && ui.peopleTab==2 && g.trading();
+    const bool infoTable=modern && p==Panel::People && ui.peopleTab==1;
+    const float width=modern ? std::min((tradingTable || infoTable) ? 1004.f : p==Panel::WorkForm ? 828.f : 698.f,room.w-48) : room.w-44;
     float height=room.h-45;
     if(modern && p==Panel::People && ui.peopleTab==4) height=std::min(height,g.socialLife().enabled ? 487.f : 444.f);
     const Rect b{room.x+(room.w-width)*.5f,room.y+24+(room.h-45-height)*.56f,width,height};
@@ -2052,14 +1976,16 @@ void Interface::panel(const Game& g,const Screen& ui,Rect room,bool ending) {
     rule(b.x+18,b.y+6,b.w-36,ink(0xfff7dc));
     const char* title=p==Panel::Field ? std::array{"Crew meeting","Duty cards & crew","Offer a gift","Divide the haul","Field notebook","Field finds"}[ui.fieldPage] : p==Panel::PlanBoard ? "Operation board" : p==Panel::TeamLocker ? "Team locker" : p==Panel::WorkForm ? "Prison work application" : p==Panel::CanteenMenu ? (ui.extrasMenu ? "Canteen takeaway" : "Today's canteen menu") : p==Panel::Session ? "Session" : p==Panel::ShopCounter ? "Prison shop" : p==Panel::Locker ? (ui.lockerTab==4 ? "Prison clothing" : "Cell locker") :
         p==Panel::Bin ? "Waste and cleaning" : p==Panel::Object ? "Nearby object" : p==Panel::SaveMenu ? "Save session" : p==Panel::LoadMenu ? "Load session" :
-        p==Panel::People ? "Conversations" : p==Panel::Sell ? "Sell from the cell" : p==Panel::Console ? "Developer console" : p==Panel::Health ? "Health report" : p==Panel::Log ? "Event Log" :
+        p==Panel::People ? (tradingTable ? "Trade with " : infoTable ? "Information exchange" : "Conversations") : p==Panel::Sell ? "Sell from the cell" : p==Panel::Console ? "Developer console" : p==Panel::Health ? "Health report" : p==Panel::Log ? "Event Log" :
         p==Panel::Schedule ? "Canteen timetable" : p==Panel::Daily ? "Duty desk timetable" : p==Panel::Pantry ? "Pantry" : p==Panel::Help ? "Controls" : p==Panel::Market ? "Property & canteen" : p==Panel::Supplies ? "Consumable supplies" : p==Panel::Upgrades ? "Cell upgrades" : p==Panel::Progress ? "Progress" : p==Panel::Escape ? "Escape attempt" :
         (g.phase()==Phase::Executed ? "Execution report" : g.phase()==Phase::Dead ? "Death report" : g.phase()==Phase::Playing ? "Duty report" : g.phase()==Phase::Escaped ? "Escape report" : "Closing report");
-    label(x,b.y+47,title,30,dark,2);
+    label(x,b.y+47,(tradingTable || infoTable) && ui.inmate>=0 && ui.inmate<actorCount ? std::string(tradingTable ? "Trade with " : "Information with ")+g.personName(ui.inmate) : std::string(title),30,dark,2);
     bind(b,Command::None);
     if(!ending || p!=Panel::Report) button({b.x+b.w-102,b.y+20,80,32},"Close",Command::ClosePanel,0,false,true);
     else if(p==Panel::Report) button({b.x+b.w-127,b.y+20,105,32},"Save report",Command::Export,0,false,true);
     rule(x,b.y+61,w,outline);
+    if(tradingTable) {tradeTable(g,ui,b);return;}
+    if(infoTable) {informationTable(g,ui,b);return;}
     if(p==Panel::WorkForm) {workForm(g,ui,b);return;}
     if(p==Panel::CanteenMenu) {canteenMenu(g,ui,b);return;}
     if(p==Panel::Field) {fieldPanel(g,ui,b);return;}
@@ -2579,7 +2505,7 @@ void Interface::compose(Frame& frame,const Game& g,const Screen& ui,int wi,int h
         else if(ui.panel==Panel::GalleryHelp) prisonMapHelp(room);
         else if(ui.panel!=Panel::None) {
             panel(g,ui,room,false);
-            if(ui.panel==Panel::People) {
+            if(ui.panel==Panel::People && ui.peopleTab!=2 && ui.peopleTab!=1) {
                 galleryTelevision(g,ui,{room.x+room.w-169,room.y+35,158,102});
                 if(ui.inmate>=0 && ui.inmate<actorCount)
                     galleryTelevision(g,ui,{room.x+room.w-169,room.y+150,158,77},ui.inmate);

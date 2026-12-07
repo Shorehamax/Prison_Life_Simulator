@@ -1,11 +1,12 @@
 #pragma once
 #include "field.hpp"
+#include "operation_board.hpp"
 
 namespace wd {
 enum class MapRoom { Cell, Dining, Gym, Common, Shop, Clinic, Showers, Laundry, Library, Office,
     Security, Armoury, Loading, Kitchen, Workshop, Records, Stores, Yard, Utility, Vault, Stair, Gate, ServiceExit };
 enum class MapMove { Enable, Sneak, Launch, Steer, Enter, Key, Force, Leave, Collect, Whistle, Report, Surrender,
-    Diversion, SurveyMark, RecordPerson, SellNote, AskRoute, EnableRevised, Count };
+    Diversion, SurveyMark, RecordPerson, SellNote, AskRoute, EnableRevised, Peek, CameraControl, Count };
 constexpr int mapCode(MapMove move,int argument=0) {return int(move)*65536+argument;}
 enum class FeedAction { Idle, SlipOut, PickUp, OpenDoor, Unlock, ForceDoor, Stairs, Speak, Listen,
     Whistle, Fight, Search, Dig, Surrender, Caught, Dead, Left };
@@ -78,6 +79,7 @@ struct PrisonMap {
     std::array<MapActor,actorCount> actors;
     MapFeed eliFeed;
     MapExcursion excursion;
+    OperationBoardState board;
     std::bitset<inmateCount> deployed,monitored;
     std::array<PersonNote,actorCount> notes;
     std::array<int,findNames.size()> haul{};

@@ -23,6 +23,8 @@ void Interface::prisonMapPanel(const Game& game,const Screen& ui,Rect room) {
     const bool activeIncident=map.incidentFloor==level && map.incidentUntil>game.tick();
     const bool lightsOut=activeIncident && map.incidentKind==0;
     const bool wet=activeIncident && map.incidentKind==1;
+    const bool cameraLoop=map.board.enabled && !map.board.cameraOverride && map.board.cctvUntil>game.tick();
+    const bool patrolFeed=map.board.enabled && map.board.cameraOverride && map.board.cctvUntil>game.tick();
     const float x=room.x+15,y=room.y+13,w=room.w-30;
     const float side=std::min(312.f,w*.31f);
     const Rect chart{x,y+64,w-side-13,room.h-161};
@@ -204,7 +206,22 @@ void Interface::prisonMapPanel(const Game& game,const Screen& ui,Rect room) {
         if(!show.contains(px-21,py-21) || !show.contains(px+21,py+21)) continue;
         const int phase=(camera.phase+int(game.tick()/80))%4;
         const float dx=std::array{0.f,1.f,0.f,-1.f}[phase],dy=std::array{-1.f,0.f,1.f,0.f}[phase];
-        if(!lightsOut) polygon({{px,py},{px+dx*20-dy*11,py+dy*20+dx*11},{px+dx*20+dy*11,py+dy*20-dx*11}},paint(0xe8a773,.38f));
+        if(!lightsOut && !cameraLoop) {
+            std::array<std::array<float,2>,17> edge{};
+            for(int i=0;i<int(edge.size());++i) {
+                const float spread=(-.98f+1.96f*i/(edge.size()-1))*pi/4;
+                const float rayX=dx*std::cos(spread)-dy*std::sin(spread),rayY=dy*std::cos(spread)+dx*std::sin(spread);
+                int low=0,high=4550;
+                while(high-low>48) {
+                    const int test=(high+low)/2;
+                    if(game.mapCameraSees(camera,{p.x+int(rayX*test),p.y+int(rayY*test)})) low=test;
+                    else high=test;
+                }
+                edge[i]={std::clamp(px+rayX*low*k,show.x,show.x+show.w),std::clamp(py+rayY*low*k,show.y,show.y+show.h)};
+            }
+            for(int i=1;i<int(edge.size());++i)
+                polygon({{px,py},edge[i-1],edge[i]},paint(0xf08d69,.27f));
+        }
         round({px-8,py-6,16,12},3,paint(0x18262c));
         round({px-6,py-4,12,7},3,lightsOut ? paint(0x88978e) : paint(0xe4c9a5));
         point(px+dx*4,py+dy*3,2.6f,lightsOut ? paint(0x516861) : paint(0xdb765b));
@@ -260,7 +277,7 @@ void Interface::prisonMapPanel(const Game& game,const Screen& ui,Rect room) {
     token(eli,-1,map.vx || map.vy,false);
     for(int id=0;id<int(map.actors.size());++id) {
         const auto& a=map.actors[id];
-        if(!a.outside || a.floor!=level || !game.mapVisible(level,a.position)) continue;
+        if(!a.outside || a.floor!=level || (!game.mapVisible(level,a.position) && !(patrolFeed && Game::isWarden(id)))) continue;
         const float alpha=ui.reduced ? 1.f : (game.tick()%5+ui.galleryAlpha)/5;
         token(position(a.position,a.previous,alpha),id,a.position.x!=a.previous.x || a.position.y!=a.previous.y,
             std::ranges::find(people,id)!=people.end());
@@ -343,6 +360,8 @@ void Interface::prisonMapPanel(const Game& game,const Screen& ui,Rect room) {
     };
     if(roomId>=0) {
         const auto& r=map.rooms[roomId];
+        if(map.board.enabled) act("Peek inside",MapMove::Peek,roomId);
+        if(map.board.enabled && roomId==map.origin && !map.alarm) act("End outing here",MapMove::Leave);
         const bool boundary=r.kind==MapRoom::Gate || r.kind==MapRoom::ServiceExit;
         const bool eligible=(!boundary || map.operation==0) && !r.underConstruction && !(roomId==0 && map.alarm) &&
             !(map.scheduledClinic && r.kind==MapRoom::Clinic && !game.facilityOpen(PublicPlace::Infirmary));
@@ -355,6 +374,13 @@ void Interface::prisonMapPanel(const Game& game,const Screen& ui,Rect room) {
                 if(r.kind!=MapRoom::ServiceExit && tool(4)) act("Use key or seal",MapMove::Key,roomId);
                 if(tool(5) || (r.kind!=MapRoom::Vault && tool(6))) act("Force entry",MapMove::Force,roomId);
             }
+        }
+    }
+    if(map.board.enabled && map.board.stage==OperationStage::Active && map.board.cctvUntil<=game.tick()) {
+        for(int i=0;i<2;++i) {
+            const int device=storageId(StorageKind::Operation,int(OperationGear::CameraLoop)+i);
+            if(game.operationHas(eliSlot,device) || std::ranges::any_of(crew,[&](int id){return map.deployed[id] && game.operationHas(id,device);}))
+                act(i ? "Show patrols" : "Loop camera feed",MapMove::CameraControl,i);
         }
     }
     if(const int found=game.mapFindNearby();found>=0) act(std::string("Pick up ")+findNames[map.finds[found].item],MapMove::Collect,found);

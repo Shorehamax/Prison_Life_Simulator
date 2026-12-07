@@ -392,7 +392,9 @@ void Game::encounter(int code) {
     if(c.courage+c.regard+(capital ? 42 : 0)+(e.proven[actor]==c.generation+1 && evidence ? 32 : 0)+(proposesEscape(actor) ? 35 : 0)<90) {
         contactSpeech(actor,c.regard<0 ? "crew_distrust" : "crew_no");return;}
     if(plan_.enabled) {
-        if(!crewCount() && proposesEscape(actor)) plan_.leader=actor;
+        if(!crewCount() && proposesEscape(actor) && (!atlas_.board.enabled ||
+            atlas_.board.stage==OperationStage::Empty || atlas_.board.stage==OperationStage::Result))
+            plan_.leader=actor;
         auto& m=plan_.members[actor];m={};m.generation=c.generation+1;m.role=c.courage>=66 ? int(Duty::Scout) : c.personality==0 ? int(Duty::Carry) : int(Duty::Recover);m.review=tick_+minuteSteps()*9;
         if(plan_.leader==actor) {
             plan_.method=1;plan_.assignedTask=2;plan_.members[eliSlot].role=2;

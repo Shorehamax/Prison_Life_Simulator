@@ -36,6 +36,20 @@ struct Verification {
         walker={};walker.generation=generation;walker.floor=where.floor;walker.node=where.node;
         walker.position=walker.previous=where.door;walker.outside=true;
     }
+    static void boardResident(Game& g,int id) {
+        g.encounters_.crew[id]=g.communityState_.contacts[id].generation+1;
+        g.communityState_.contacts[id].regard=100;
+    }
+    static void boardSurvey(Game& g,int id) {
+        const auto& room=g.atlas_.rooms[id];
+        g.surveyPrisonFloor(room.floor,room.door,4000);
+    }
+    static void boardStore(Game& g,int item) {g.stowItem(StorageSite::Team,{item,1});}
+    static void boardSkipSweep(Game& g) {g.nextEscape_=0;}
+    static void boardAvailableTomorrow(Game& g) {g.atlas_.board.eliSneakDay=-1;}
+    static void boardRemovePatrol(Game& g) {
+        for(int i=inmateCount;i<actorCount;++i) g.developer(DevAction::Release,i,0);
+    }
     static void mapBuilding(Game& g,bool worked=true) {g.mapConstruction(worked,true);}
     static int treasury(const Game& g) {return g.prison_.wallet;}
     static void stockTakeaway(Game& g,int meal) {
@@ -2541,6 +2555,45 @@ void socialVisits(const std::shared_ptr<Writing>& writing,const std::filesystem:
     expect(offer && accepted && countered && kind && privateLife && fight && quiet,"Missing a social visit or conversation branch.");
     std::cout<<"PASS  Resident approaches, asking without inventory knowledge, trade replies, per-person boundaries, varied topics, escalation and save replay.\n";
 }
+void tradeTableCoverage(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    constexpr auto apple=storageId(StorageKind::Property,10);
+    for(unsigned seed=1;seed<40;++seed) {
+        Game g(writing,seed,8,false,true,true,true,0,true,true,true,true,true,true,true);
+        g.setProperty(1<<10);g.begin();
+        g.encounter(encounterCode(EncounterAction::Enable));g.planAction(planCode(PlanAction::Enable));
+        g.fieldAction(fieldCode(FieldAction::Enable));g.exchangeDeal(-1);g.exchangeDeal(-2);
+        g.storageAction(storageCommand(StorageAction::Enable));
+        g.storageAction(storageCommand(StorageAction::MoveStack,apple,1));
+        expect(g.storedCount(StorageSite::Carry,apple)==2,"The trade test couldn't prepare carried food.");
+        const auto hours=g.dailyPlan(0).common;
+        if(!hours || hours.open<480) continue;
+        g.advance((hours.open-480)*g.minuteSteps());g.homeAction(HomeAction::Transfer,int(PublicPlace::Common));g.advance(260);
+        if(g.publicPlace()!=PublicPlace::Common) continue;
+        for(int actor:g.scenePeople()) {
+            if(g.isWarden(actor) || g.tradeMoney(actor,false)<1) continue;
+            g.developer(DevAction::Trust,actor,-100);
+            expect(!g.tradeWilling(actor),"An unwilling resident still offered to trade.");
+            Game::TradeBasket terms;terms.give[int(Goods::Apple)]=1;terms.charge=1;
+            const auto refused=g.digest();
+            expect(!g.proposeTrade(actor,terms).accepted && g.digest()==refused,"An unwilling resident settled an exchange.");
+            g.developer(DevAction::Trust,actor,100);
+            if(!g.tradeWilling(actor)) continue;
+            const int credits=g.credits(),stock=g.exchangeStock(actor,int(Goods::Apple),false),purse=g.tradeMoney(actor,false);
+            expect(g.exchangeStock(actor,int(Goods::Apple),true)==2,"Trade inventory omitted carried food.");
+            expect(g.proposeTrade(actor,terms).accepted,"A payable food-for-credit trade failed.");
+            expect(g.storedCount(StorageSite::Carry,apple)==1 && g.credits()==credits+1 &&
+                g.exchangeStock(actor,int(Goods::Apple),false)==stock+1 && g.tradeMoney(actor,false)==purse-1,
+                "Agreement did not settle the actual inventories and purses.");
+            g.save(save);auto loaded=Game::load(writing,save);
+            expect(loaded.tradeTable() && loaded.digest()==g.digest() &&
+                loaded.storedCount(StorageSite::Carry,apple)==1,"Saving a carried-item trade lost stock or availability.");
+            std::cout<<"PASS  Trade availability, refusal, carried stock, credits, atomic settlement and version 29 replay.\n";
+            return;
+        }
+    }
+    expect(false,"No reachable trade table fixture.");
+}
+
 void marketAndFoley(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
     std::set<unsigned long long> sounds;
     for(int i=1;i<int(Sound::Count);++i) {
@@ -2899,6 +2952,79 @@ void prisonMapCoverage(const std::shared_ptr<Writing>& writing,const std::filesy
     std::cout<<"PASS  96 seeded prison layouts, connected floors, hidden construction, clinic rota, map replay, traps and camera cues.\n";
 }
 
+void operationBoardCoverage(const std::shared_ptr<Writing>& writing,const std::filesystem::path& save) {
+    using Move=OperationMove;
+    const auto run=[&](Game& game,Move move,int n=0){return game.operationAction(operationCode(move,n));};
+    Game round(writing,15,14,false,true,true,true,0,true,true,true,true,true,true,true);
+    round.begin();
+    round.encounter(encounterCode(EncounterAction::Enable));round.planAction(planCode(PlanAction::Enable));
+    round.fieldAction(fieldCode(FieldAction::Enable));round.storageAction(storageCommand(StorageAction::Enable));
+    round.mapAction(mapCode(MapMove::EnableRevised));run(round,Move::Enable);
+    const auto& map=round.prisonMap();const auto& board=map.board;
+    round.advance((round.dailyPlan(0).meals[0].open-480)*round.minuteSteps());
+    round.mapAction(mapCode(MapMove::Sneak));
+    expect(!map.outside,"Eli slipped out without an operation.");
+    run(round,Move::Choose,1);
+    const int target=int(std::ranges::find(map.rooms,MapRoom::Dining,&PrisonRoom::kind)-map.rooms.begin());
+    run(round,Move::Target,target);
+    expect(board.target==-1,"An unknown room could be picked as a target.");
+    round.mapAction(mapCode(MapMove::Sneak));
+    expect(map.outside && board.eliSneakDay==round.calendarDay(),"The first outing didn't spend the daily allowance.");
+    round.mapAction(mapCode(MapMove::Leave));round.mapAction(mapCode(MapMove::Sneak));
+    expect(!map.outside,"Eli used two outings in one day.");
+    round.save(save);
+    expect(Game::load(writing,save).digest()==round.digest(),"Version 28 did not replay the first outing.");
+    Verification::boardSurvey(round,target);run(round,Move::Target,target);run(round,Move::Advance);
+    expect(board.stage==OperationStage::Prepare,"A known target did not unlock preparation.");
+    const int actor=2,mask=Game::operationItem(int(OperationTask::FindMask));
+    Verification::boardResident(round,actor);
+    run(round,Move::Order,actor*16+int(OperationTask::ScoutRoute));
+    expect(board.members[actor].order.status==OrderState::Sent,"Order did not wait for its delivery.");
+    Verification::boardStore(round,mask);
+    run(round,Move::Ship,mask*32+actor);
+    expect(!round.storedCount(StorageSite::Team,mask) && !round.operationHas(actor,mask) && board.shipments.size()==1,
+        "A queued shipment duplicated or delivered the item immediately.");
+    const auto waiting=std::max(board.members[actor].order.contactAt,board.shipments.front().due)-round.tick();
+    round.advance(waiting+round.minuteSteps());
+    expect(round.operationHas(actor,mask) && board.shipments.empty() &&
+        board.members[actor].order.status!=OrderState::Sent,"Delayed delivery or order acknowledgement never completed.");
+    round.advance(240*round.minuteSteps());
+    expect(board.members[actor].order.status==OrderState::Done || board.members[actor].order.status==OrderState::Failed ||
+        board.members[actor].order.status==OrderState::Declined,"The teammate never sent a result.");
+    run(round,Move::Advance);
+    run(round,Move::Share,actor*128+25);run(round,Move::Share,teamSlot*128+25);
+    expect(board.shares[actor]==25 && board.shares[teamSlot]==25 && board.shares[eliSlot]==50,"Changing cuts did not keep their sum at 100.");
+    expect(!round.operationBarrier().empty(),"Scouting and final action used the same daily allowance.");
+    Verification::boardAvailableTomorrow(round);
+    Verification::boardRemovePatrol(round);
+    Verification::fillCarry(round,Game::storageKitId(4),1);
+    round.mapAction(mapCode(MapMove::Launch));
+    expect(map.outside && board.stage==OperationStage::Active,"The prepared raid did not launch.");
+    Verification::mapAt(round,target);round.mapAction(mapCode(MapMove::Key,target));round.advance(36);
+    expect(map.room==target,"Eli could not enter the selected target.");
+    round.mapAction(mapCode(MapMove::Collect,65535));
+    expect(map.objective,"Loot from the chosen canteen did not satisfy the objective.");
+    round.mapAction(mapCode(MapMove::Sneak));
+    Verification::mapAt(round,0);round.mapAction(mapCode(MapMove::Enter,0));round.advance(24);
+    expect(board.stage==OperationStage::Result && board.summary.find("Haul divided")!=std::string::npos,
+        "The crew didn't receive a loot settlement.");
+    run(round,Move::Choose,0);
+    const int gate=int(std::ranges::find(map.rooms,MapRoom::Gate,&PrisonRoom::kind)-map.rooms.begin());
+    const int service=int(std::ranges::find(map.rooms,MapRoom::ServiceExit,&PrisonRoom::kind)-map.rooms.begin());
+    Verification::boardSurvey(round,gate);run(round,Move::Target,gate);
+    run(round,Move::Advance);run(round,Move::Advance);
+    Verification::boardAvailableTomorrow(round);
+    Verification::fillCarry(round,Game::storageKitId(4),1);
+    Verification::boardSkipSweep(round);
+    round.mapAction(mapCode(MapMove::Launch));
+    expect(map.outside && !board.loot && map.operation==0,"The jailbreak did not launch from the same board.");
+    Verification::mapAt(round,service);round.mapAction(mapCode(MapMove::Key,service));
+    expect(map.pendingRoom<0,"An unselected boundary let Eli escape.");
+    Verification::mapAt(round,gate);round.mapAction(mapCode(MapMove::Enter,gate));round.advance(24);
+    expect(round.phase()==Phase::Escaped && board.stage==OperationStage::Result,
+        "The selected exit didn't end the sentence in victory.");
+    std::cout<<"PASS  Operation stages, daily allowance, save replay, delayed orders and shipments, percentage splits, loot return and jailbreak victory.\n";
+}
 int main(int argc,char** argv) try {
     if(argc<3) {
         std::cout<<"Usage: diary_headless --test DIALOGUE | --replay DIALOGUE SAVE\n";
@@ -2922,7 +3048,9 @@ int main(int argc,char** argv) try {
     std::cout<<"PASS  Validated "<<writing->lines().size()<<" distinct authored lines and report fragments.\n";
     physics(); replay(writing,saves); allActions(writing); survival(writing,saves); medicine(writing); narrative(writing);
     modern(writing,saves); dailyVariety(writing,saves); workEmergencies(writing,saves); stagedCare(writing,saves); progressionAndEnvironment(writing,saves); renovations(writing,saves); medicalReports(writing,saves); balancedWorkAndCare(writing,saves); expandedEconomy(writing,saves); communalPrison(writing,saves); communityPrison(writing,saves); prisonServices(writing,saves); clinicAndTravel(writing,saves); dailyApplications(writing,saves); optionalShowerSupplies(writing,saves); queuedActivities(writing,saves); refinedServices(writing,saves); morningRegistration(writing,saves); tougherSurvival(writing); newRoutines(writing,saves); wingEncounters(writing,saves); plannedOperations(writing,saves); fieldSessions(writing,saves); marketAndFoley(writing,saves); liveGalleries(writing,saves); freeGalleryMovement(writing,saves); sharedStorageAndOrders(writing,saves); occasionalBids(writing,saves); socialVisits(writing,saves); escapeScenarios(writing,saves); deathSentences(writing,saves);
+    tradeTableCoverage(writing,saves);
     prisonMapCoverage(writing,saves);
+    operationBoardCoverage(writing,saves);
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<"FAIL  "<<e.what()<<'\n';

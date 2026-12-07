@@ -248,17 +248,24 @@ void Game::renovatePrisonWings(bool playerWorked,bool annex) {
             route.open=!route.open;
             if(route.open) connect(floor,route.a,route.b);
             else {std::erase(floor.nodes[route.a].links,route.b);std::erase(floor.nodes[route.b].links,route.a);}
-            if(playerWorked) {
+            if(playerWorked || map.board.enabled) {
                 const int columns=(floor.width+mapChartScale-1)/mapChartScale;
                 const int rows=(floor.height+mapChartScale-1)/mapChartScale;
                 const auto& area=route.area;
                 for(int row=std::max(0,area.y/mapChartScale);row<std::min(rows,(area.y+area.h)/mapChartScale+1);++row)
                     for(int col=std::max(0,area.x/mapChartScale);col<std::min(columns,(area.x+area.w)/mapChartScale+1);++col) {
                         const MapPoint p{col*mapChartScale+mapChartScale/2,row*mapChartScale+mapChartScale/2};
-                        if(area.contains(p)) floor.chart[row*columns+col]=walkableLayout(floor,p) ? 1 : 0;
+                        if(area.contains(p)) floor.chart[row*columns+col]=playerWorked && walkableLayout(floor,p) ? 1 : 0;
                     }
-                if(annex) floor.chartDoors.push_back({int(map.rooms.size())-1,mid});
-                floor.chartRevision=map.revision;
+                if(map.board.enabled) {
+                    const auto changed=[&](int room) {
+                        return map.rooms[room].floor==level && area.contains(map.rooms[room].door,-1100);
+                    };
+                    for(auto& member:map.board.members) std::erase_if(member.routes,changed);
+                    if(!playerWorked) std::erase_if(floor.chartDoors,[&](const MapSketchDoor& mark){return changed(mark.room);});
+                }
+                if(annex && playerWorked) floor.chartDoors.push_back({int(map.rooms.size())-1,mid});
+                if(playerWorked) floor.chartRevision=map.revision;
             }
             map.line=route.open ? "The works crew opened a new passage." : "The works crew closed a shortcut.";
             return;

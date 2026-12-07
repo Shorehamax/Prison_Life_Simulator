@@ -22,15 +22,72 @@ void Game::stockExchange(int actor) {
         ++stock.objects[n];stock.condition.pieces[n].push_back(roll(3));
     }
 }
+int Game::exchangeStorageId(int id) {
+    using K=StorageKind;
+    constexpr std::array goods{storageId(K::Food,26),storageId(K::Food,27),storageId(K::Food,31),
+        storageId(K::Property,8),storageId(K::Property,2),storageId(K::Property,9),
+        storageId(K::Property,1),storageId(K::Property,3),storageId(K::Property,6),
+        storageId(K::Supply,int(Supply::Paper)),storageId(K::Supply,int(Supply::Thread)),storageId(K::Property,11),
+        storageId(K::Trade,9),storageId(K::Trade,5),storageId(K::Property,5),storageId(K::Property,4)};
+    if(id<0 || id>=exchangeEmpty) return -1;
+    if(id<exchangeClothes) return goods[id];
+    if(id<exchangeFinds) return storageId(K::Garment,id-exchangeClothes);
+    if(id<exchangeGear) return storageId(K::Find,id-exchangeFinds);
+    return storageId(K::Gear,id-exchangeGear);
+}
+
+int Game::exchangeCarried(int id) const {
+    if(!tradeTable_ || !storageEnabled()) return 0;
+    int count=storedCount(StorageSite::Carry,exchangeStorageId(id));
+    if(id==int(Goods::Apple)) count+=storedCount(StorageSite::Carry,storageId(StorageKind::Property,10));
+    return count;
+}
+
+int Game::exchangeCarryId(int id) const {
+    const int storage=exchangeStorageId(id);
+    if(storedCount(StorageSite::Carry,storage)>0) return storage;
+    if(id==int(Goods::Apple) && storedCount(StorageSite::Carry,storageId(StorageKind::Property,10)))
+        return storageId(StorageKind::Property,10);
+    return -1;
+}
+
+int Game::tradeMoney(int actor,bool mine) const {
+    if(mine) return credits_;
+    if(actor<0 || actor>=actorCount) return 0;
+    return isWarden(actor) ? communityState_.contacts[actor].credits : prison_.people[actor].earnings;
+}
+
+bool Game::tradeWilling(int actor) const {
+    if(!trading_ || phase_!=Phase::Playing || actor<0 || actor>=actorCount || !contactPresent(actor) ||
+       encounters_.duel>=0 || plan_.live) return false;
+    if(offerNearby() && socialLife_.caller==actor) return true;
+    const auto& c=communityState_.contacts[actor];
+    if(c.regard<=-30 || (isWarden(actor) && c.honesty>=84 && c.regard<30)) return false;
+    const auto& memory=socialLife_.memory[actor];
+    if(memory.generation==c.generation && memory.quietUntil>tick_) return false;
+    if(tradeMoney(actor,false)==0 && std::ranges::none_of(exchangeOptions(actor,false),[](int item){return item!=exchangeEmpty;})) return false;
+    if(c.regard>=75) return true;
+    const auto routine=actorMovement(actor).activity;
+    if(routine==ActorRoutine::Registration || routine==ActorRoutine::Working) return false;
+    const auto& resident=prison_.people[isWarden(actor) ? 0 : actor];
+    const int appetite=isWarden(actor) ? c.energy*100 : resident.hunger;
+    const int mood=isWarden(actor) ? c.morale*100 : resident.mood;
+    unsigned draw=seed_+unsigned(actor)*883u+unsigned(c.generation)*1177u+unsigned(calendarDay())*3137u;
+    draw=(draw^(draw>>16))*0x7feb352du;draw=(draw^(draw>>15))*0x846ca68bu;
+    const int inclination=std::array{76,81,43,46,67,34}[std::clamp(c.personality,0,5)];
+    const int chance=std::clamp(inclination+c.regard/3+(appetite<4400 ? 12 : 0)+(mood<2700 ? -19 : 0),10,95);
+    return int((draw^(draw>>16))%100u)<chance;
+}
+
 int Game::exchangeStock(int actor,int id,bool mine) const {
     if(id<0 || id>=exchangeEmpty || actor<0 || actor>=actorCount) return 0;
-    if(id<exchangeClothes) return mine ? personalStock(Goods(id)) : communityState_.contacts[actor].possessions[id];
-    if(id>=exchangeGear) return mine ? encounters_.gear[id-exchangeGear] : gearAvailable(actor,id-exchangeGear);
+    if(id<exchangeClothes) return mine ? personalStock(Goods(id))+exchangeCarried(id) : communityState_.contacts[actor].possessions[id];
+    if(id>=exchangeGear) return mine ? encounters_.gear[id-exchangeGear]+exchangeCarried(id) : gearAvailable(actor,id-exchangeGear);
     const auto* stock=personalGifts(actor);
-    if(id>=exchangeFinds) return mine ? field_.collectibles[id-exchangeFinds] : stock ? stock->objects[id-exchangeFinds] : 0;
+    if(id>=exchangeFinds) return mine ? field_.collectibles[id-exchangeFinds]+exchangeCarried(id) : stock ? stock->objects[id-exchangeFinds] : 0;
     int n=id-exchangeClothes;
-    return mine ? service_.wardrobe[n].state==GarmentState::InLocker && service_.pendingGarment!=n && wornGarment(int(garments[n].kind))!=n :
-        stock && stock->clothes[n].state==GarmentState::InLocker;
+    return mine ? int(service_.wardrobe[n].state==GarmentState::InLocker && service_.pendingGarment!=n &&
+        wornGarment(int(garments[n].kind))!=n)+exchangeCarried(id) : stock && stock->clothes[n].state==GarmentState::InLocker;
 }
 std::vector<int> Game::exchangeOptions(int actor,bool mine) const {
     std::vector<int> opts{exchangeEmpty};
@@ -44,18 +101,29 @@ std::string Game::exchangeLabel(int id) const {
     if(id<exchangeGear) return findNames[4+id-exchangeFinds];
     return arenaGear[id-exchangeGear].name;
 }
+int Game::exchangeWear(int actor,int id,bool mine,int copy) const {
+    if(mine && exchangeCarried(id)>0) {
+        const auto storage=exchangeStorageId(id);
+        for(const auto& unit:storage_.carry) if(unit.id==storage) {
+            if(copy==0) return unit.condition;
+            --copy;
+        }
+    }
+    if(clothing(id)) return mine ? service_.wardrobe[id-exchangeClothes].soil : field_.gifts[actor].clothes[id-exchangeClothes].soil;
+    if(id>=exchangeFinds && id<exchangeGear)
+        return (mine ? field_.carriedCondition : field_.gifts[actor].condition).next(id-exchangeFinds,copy);
+    return 0;
+}
+
 std::string Game::exchangeCondition(int actor,int id,bool mine,int first,int count) const {
     if(!exchangeStock(actor,id,mine)) return {};
     if(id>=exchangeFinds && id<exchangeGear) {
-        const auto& stock=mine ? field_.carriedCondition : field_.gifts[actor].condition;
-        const int index=id-exchangeFinds;
-        auto grade=stock.next(index,first);
-        for(int n=1;n<count;++n) if(stock.next(index,first+n)!=grade) return "Mixed wear";
-        return std::array{"Battered","Used","Well kept"}[grade];
+        const auto grade=exchangeWear(actor,id,mine,first);
+        for(int n=1;n<count;++n) if(exchangeWear(actor,id,mine,first+n)!=grade) return "Mixed wear";
+        return std::array{"Battered","Used","Well kept"}[std::clamp(grade,0,2)];
     }
     if(!clothing(id)) return {};
-    const int n=id-exchangeClothes;
-    return clothingCondition(mine ? service_.wardrobe[n].soil : field_.gifts[actor].clothes[n].soil);
+    return clothingCondition(exchangeWear(actor,id,mine));
 }
 int Game::exchangeValue(int actor,int id,bool buyingFromEli,int copy) const {
     if(id==exchangeEmpty) return 0;
@@ -71,7 +139,7 @@ int Game::exchangeValue(int actor,int id,bool buyingFromEli,int copy) const {
         if(id==int(Goods::Puzzle) || id==int(Goods::Harmonica) || id==int(Goods::Sketchbook)) value+=std::max(0,(7000-mood)/1100);
     } else if(clothing(id)) {
         int n=id-exchangeClothes;
-        const int soil=buyingFromEli ? service_.wardrobe[n].soil : field_.gifts[actor].clothes[n].soil;
+        const int soil=exchangeWear(actor,id,buyingFromEli);
         value=std::max(1,(garments[n].price+1)*(10000-std::clamp(soil,0,9000))/10000);
         if(soil<1900) {
             if(!isWarden(actor) && service_.residentHygiene[actor]<4500) value+=3;
@@ -79,8 +147,7 @@ int Game::exchangeValue(int actor,int id,bool buyingFromEli,int copy) const {
         }
     } else if(id<exchangeGear) {
         const int n=id-exchangeFinds;
-        const auto& stock=buyingFromEli ? field_.carriedCondition : field_.gifts[actor].condition;
-        value=findValues[4+n]*std::array{55,100,145}[stock.next(n,copy)]/100+std::max(0,(7000-mood)/1200);
+        value=findValues[4+n]*std::array{55,100,145}[std::clamp(exchangeWear(actor,id,buyingFromEli,copy),0,2)]/100+std::max(0,(7000-mood)/1200);
     }
     else value=arenaGear[id-exchangeGear].price;
     const int stock=exchangeStock(actor,id,false);
@@ -90,6 +157,25 @@ void Game::moveExchangeItem(int actor,int id,bool toEli) {
     if(id==exchangeEmpty) return;
     int units=toEli ? 1 : -1;
     auto& stock=field_.gifts[actor];auto& e=encounters_;
+    if(!toEli && exchangeCarried(id)>0) {
+        const auto unit=takeStored(StorageSite::Carry,exchangeCarryId(id));
+        if(id<exchangeClothes) ++communityState_.contacts[actor].possessions[id];
+        else if(clothing(id)) {
+            auto& garment=stock.clothes[id-exchangeClothes];
+            const auto old=garment;
+            garment={GarmentState::InLocker,unit.condition};
+            if(old.state==GarmentState::InLocker) stowItem(StorageSite::Carry,{unit.id,old.soil});
+        } else if(id<exchangeGear) {
+            const int n=id-exchangeFinds;
+            ++stock.objects[n];stock.condition.pieces[n].push_back(unit.condition);
+        } else {
+            if(e.vendorGeneration[actor]!=communityState_.contacts[actor].generation+1) {
+                e.vendorGeneration[actor]=communityState_.contacts[actor].generation+1;e.sold[actor]={};
+            }
+            --e.sold[actor][id-exchangeGear];
+        }
+        return;
+    }
     if(id<exchangeClothes) transferGood(actor,Goods(id),units);
     else if(clothing(id)) std::swap(stock.clothes[id-exchangeClothes],service_.wardrobe[id-exchangeClothes]);
     else if(id<exchangeGear) {
@@ -105,6 +191,12 @@ void Game::moveExchangeItem(int actor,int id,bool toEli) {
 }
 void Game::exchangeDeal(int code) {
     if(phase_!=Phase::Playing || !field_.enabled) return;
+    if(code==-2) {
+        if(trading_ && !tradeTable_) {
+            input_.push_back({tick_,Action::Count,35,code});tradeTable_=true;
+        }
+        return;
+    }
     if(code==-1) {
         if(trading_) return;
         input_.push_back({tick_,Action::Count,35,code});trading_=true;
@@ -114,6 +206,7 @@ void Game::exchangeDeal(int code) {
     if(!trading_ || code<0) return;
     int actor=code>>22,offered=(code>>16)&63,wanted=(code>>10)&63,cash=(code&1023)-511;
     if(offered>exchangeEmpty || wanted>exchangeEmpty || actor>=actorCount || !contactPresent(actor) || encounters_.duel>=0 || plan_.live) return;
+    if(tradeTable_ && !tradeWilling(actor)) return;
     input_.push_back({tick_,Action::Count,35,code});
     auto& c=communityState_.contacts[actor];
     int& purse=isWarden(actor) ? c.credits : prison_.people[actor].earnings;
@@ -170,6 +263,7 @@ Game::TradeBasket Game::TradeBasket::decode(const std::string& data) {
 Game::TradeReply Game::proposeTrade(int actor,const TradeBasket& original) {
     if(!trading_ || phase_!=Phase::Playing || actor<0 || actor>=actorCount || !contactPresent(actor) || encounters_.duel>=0 || plan_.live)
         return {"We can't trade here."};
+    if(tradeTable_ && !tradeWilling(actor)) return {"They aren't interested in trading right now."};
     auto& contact=communityState_.contacts[actor];
     int& purse=isWarden(actor) ? contact.credits : prison_.people[actor].earnings;
     if(original.pay<0 || original.charge<0 || original.pay>credits_) return {"Check the credits on your slip."};
@@ -187,9 +281,9 @@ Game::TradeReply Game::proposeTrade(int actor,const TradeBasket& original) {
         gives|=g>0;wants|=w>0;
         if(clothing(id)) {
             if(g && !w && exchangeStock(actor,id,false)) return {"I already own that style. Ask for mine if we're swapping copies."};
-            if(w && !g && service_.wardrobe[id-exchangeClothes].state!=GarmentState::Missing)
+            if(w && !g && (service_.wardrobe[id-exchangeClothes].state!=GarmentState::Missing || exchangeCarried(id)))
                 return {"Your wardrobe already has that style. Offer your spare if you want mine."};
-        } else if(id<exchangeClothes && personalStock(Goods(id))-g+w>personalLimit(Goods(id)))
+        } else if(id<exchangeClothes && exchangeStock(actor,id,true)-g+w>personalLimit(Goods(id)))
             return {"There isn't room for all of that in your locker."};
         if(g && w && !clothing(id) && !(id>=exchangeFinds && id<exchangeGear))
             return {"Put identical goods on just one slip so I can see how many are changing hands."};
@@ -224,10 +318,10 @@ Game::TradeReply Game::proposeTrade(int actor,const TradeBasket& original) {
     const bool quoted=offerNearby() && socialLife_.caller==actor && original.encode()==socialLife_.bid.encode();
     if(shortfall>0 && !quoted) {
         for(int id=exchangeClothes;id<exchangeGear;++id) if(terms.give[id]) {
-            if(clothing(id) && service_.wardrobe[id-exchangeClothes].soil>4200) {
+            if(clothing(id) && exchangeWear(actor,id,true)>4200) {
                 reason+=" I'd have to wash the "+exchangeLabel(id)+".";break;
             }
-            if(id>=exchangeFinds && field_.carriedCondition.next(id-exchangeFinds)==0) {
+            if(id>=exchangeFinds && exchangeWear(actor,id,true)==0) {
                 reason+=" That "+exchangeLabel(id)+" is pretty battered.";break;
             }
         }
@@ -280,9 +374,14 @@ Game::TradeReply Game::proposeTrade(int actor,const TradeBasket& original) {
             const int n=id-exchangeFinds;
             auto& npc=field_.gifts[actor];
             FindCondition fromEli,fromNpc;
-            field_.carriedCondition.moveTo(fromEli,n,g);npc.condition.moveTo(fromNpc,n,w);
+            if(tradeTable_) for(int copy=0;copy<g;++copy) {
+                if(exchangeCarried(id)>0) fromEli.pieces[n].push_back(takeStored(StorageSite::Carry,exchangeCarryId(id)).condition);
+                else {fromEli.pieces[n].push_back(field_.carriedCondition.take(n));--field_.collectibles[n];}
+            }
+            else {field_.carriedCondition.moveTo(fromEli,n,g);field_.collectibles[n]-=g;}
+            npc.condition.moveTo(fromNpc,n,w);
             fromEli.moveTo(npc.condition,n,g);fromNpc.moveTo(field_.carriedCondition,n,w);
-            npc.objects[n]+=g-w;field_.collectibles[n]+=w-g;
+            npc.objects[n]+=g-w;field_.collectibles[n]+=w;
         } else {
             for(int i=0;i<g;++i) moveExchangeItem(actor,id,false);
             if(!clothing(id) || !g) for(int i=0;i<w;++i) moveExchangeItem(actor,id,true);

@@ -40,6 +40,7 @@ std::string Game::storageName(int id) const {
         case K::Trade: return item<int(tradeItems.size()) ? tradeItems[item].name : "";
         case K::Find: return item<cashFind-4 ? findNames[item+4] : "";
         case K::Note: return noteTitle(item);
+        case K::Operation: return item<operationGearCount ? operationGearNames[item] : "";
     }
     return {};
 }
@@ -81,6 +82,11 @@ std::string_view Game::storageHint(int id) const {
             return uses.at(item);
         }
         case K::Note: return "A written clinic report. Return it to the cell locker to read it under Clinic reports.";
+        case K::Operation: return std::array<std::string_view,operationGearCount>{
+            "Worn on a quiet operation to pass as maintenance staff for a short time.",
+            "Conceals a participant's face during a loud operation.",
+            "A single-use game item that briefly pauses corridor cameras.",
+            "A single-use game item that briefly shows patrols on the current floor."}.at(item);
     }
     return {};
 }
@@ -112,6 +118,7 @@ int Game::itemWeight(int id) const {
         case K::Trade: return item<int(tradeWeights.size()) ? tradeWeights[item] : 0;
         case K::Find: return item<cashFind-4 ? findWeight[item+4] : 0;
         case K::Note: return item<65536 ? 14 : 0;
+        case K::Operation: return item<operationGearCount ? std::array{610,85,180,360}[item] : 0;
     }
     return 0;
 }
@@ -130,6 +137,7 @@ int Game::rawCellCount(int id) const {
         case K::Trade: return tradeStock_[item];
         case K::Find: return field_.collectibles[item];
         case K::Note: return !noteTitle(item).empty();
+        case K::Operation: return atlas_.board.cellKit[item];
     }
     return 0;
 }
@@ -143,7 +151,14 @@ int Game::storedCount(S site,int id) const {
     if(site==S::Cell) {
         const auto count=rawCellCount(id);
         if(storageKind(id)!=K::Note || !count) return count;
-        return !storedCount(S::Team,id) && !storedCount(S::Carry,id);
+        if(storedCount(S::Team,id) || storedCount(S::Carry,id)) return 0;
+        const auto& board=atlas_.board;
+        if(board.enabled && (std::ranges::any_of(board.shipments,[&](const auto& s){return s.item.id==id;}) ||
+            std::ranges::find(board.heldGoods,id,&StoredItem::id)!=board.heldGoods.end() ||
+            std::ranges::any_of(board.members,[&](const auto& member) {
+                return std::ranges::find(member.locker,id,&StoredItem::id)!=member.locker.end();
+            }))) return 0;
+        return 1;
     }
     if(site==S::Team) {
         if(const int kit=sharedKitIndex(id);kit>=0) return plan_.shared[kit];
@@ -163,6 +178,7 @@ std::vector<int> Game::storedItems(S site) const {
                 const int id=storageId(K(kind),i);
                 if(storedCount(site,id)>0) visible.push_back(id);
             }
+        for(int i=0;i<operationGearCount;++i) if(atlas_.board.cellKit[i]) visible.push_back(storageId(K::Operation,i));
         for(int id:lockerNotes()) if(storedCount(site,storageId(K::Note,id))) visible.push_back(storageId(K::Note,id));
     } else {
         const auto& items=site==S::Carry ? storage_.carry : storage_.shared;
@@ -221,6 +237,7 @@ StoredItem Game::takeStored(S site,int id) {
         case K::Trade: --tradeStock_[i];break;
         case K::Find: --field_.collectibles[i];unit.condition=field_.carriedCondition.take(i);break;
         case K::Note: break;
+        case K::Operation: --atlas_.board.cellKit[i];break;
     }
     return unit;
 }
@@ -241,6 +258,7 @@ void Game::stowItem(S site,StoredItem unit) {
         case K::Trade: ++tradeStock_[i];break;
         case K::Find: ++field_.collectibles[i];field_.carriedCondition.pieces[i].push_back(unit.condition);break;
         case K::Note: break;
+        case K::Operation: ++atlas_.board.cellKit[i];break;
     }
 }
 

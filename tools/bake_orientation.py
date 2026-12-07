@@ -17,15 +17,15 @@ script = [
     ("Give Eli another task while he's busy to queue it. His dot lets you cancel.", "Lights out helps him sleep. Give the radio a rest. Even our disc jockey needs a break."),
     ("Read the paper on the wall. The door tells you which places are open.", "Watch the evening notice. Even free time has office hours."),
     ("Join the canteen line. Pick a meal, soup, and dessert, then choose a table.", "Takeaway can go to your locker, or you can carry it yourself."),
-    ("Start a conversation from a person's dot and pick a topic. Someone short of supplies may bring you a trade.", "Accept, decline, or change either slip. If someone asks for quiet, give them space."),
+    ("Start a conversation from a person's dot and pick a topic. Someone short of supplies may bring you a trade.", "Accept, decline, or move items and credits on the trade table. If someone asks for quiet, give them space."),
     ("An officer brings tomorrow's work form. Compare duties, file your choices, then check the evening decision.", "Watch for renovation shifts. Finish one to receive the changed part of the map."),
     ("Follow the officer to your shift. Each workshop has its own task.", "Pay depends on finished work. Leaving early costs trust. For urgent care, call from the door."),
     ("Choose delivery or carry at the shop. A work crew installs upgrades.", "Open Move items in the locker and drag across. Hold Shift for a stack. Even our cupboards have limits."),
     ("Check the wall timetable for routine infirmary hours. In an emergency, call from the door.", "Read the diagnosis in the locker. Rest, water, food, and company all matter."),
     ("Stock sometimes goes missing. Getting caught can cost you privileges or time.", "Ask a resident if they're interested in a group bid. They may want proof first."),
-    ("Slip out from a door. Use W A S D to walk, Shift to run, and stairwells to change floors.", "Green means clear. Amber means footsteps. Red means someone's seen you. Look for a door or leave before a check."),
+    ("Start an operation at the locker. You get one trip a day. Use W A S D to walk and Shift to run.", "Green means clear. Amber means footsteps. Red means someone's seen you. Look for a door or leave before a check."),
     ("At the gym, wait for your station. Training builds strength and endurance. It helps you recover faster and carry more.", "Watch for cameras and hazards. The map in the locker records the corridors you've explored."),
-    ("Draft duties at the locker. Use your character dot to pack food and tools. Everyone has a carrying limit.", "Divide the haul on return, or close the slip. Your locker keeps the unfinished settlement."),
+    ("Use the operation board to send teammate orders and ship supplies. Their replies arrive while time runs.", "Choose who joins the final trip. For looting, set the percentage cuts before you launch."),
     ("Right drag to look. Scroll to zoom. Press Space to pause and F eight for music.", "Keep an eye on the timetable, and good luck, Eli. Maybe tomorrow you'll get the good spoon."),
 ]
 assert len(cuts) == len(script)+1

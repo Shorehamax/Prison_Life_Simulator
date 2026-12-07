@@ -10,6 +10,9 @@ namespace {
 using R=MapRoom;
 using M=MapMove;
 constexpr int interactDistance=2000;
+using OpStage=OperationStage;
+using Gear=OperationGear;
+int opGear(Gear gear) {return storageId(StorageKind::Operation,int(gear));}
 unsigned hash(unsigned n) {
     n=(n^(n>>16))*0x7feb352du;n=(n^(n>>15))*0x846ca68bu;return n^(n>>16);
 }
@@ -195,6 +198,11 @@ std::string Game::mapEntryBarrier() const {
     if(task_.request.id || pending_ || prison_.plate>=0 || prison_.queued || awaitingDiningTray() || needsDiningTable() ||
         encounters_.trainingEnd || workCall().job>=0) return "Finish the current activity first.";
     if(atlas_.room>=0) return {};
+    if(atlas_.board.enabled) {
+        const auto& b=atlas_.board;
+        if(b.stage!=OpStage::Scout && b.stage!=OpStage::Ready) return "Start an operation on the board before leaving.";
+        if(b.eliSneakDay==calendarDay()) return "Eli has used today's outing.";
+    }
     if(shopping() || (publicPlace()!=PublicPlace::Cell && facilityOpen(publicPlace()))) return {};
     for(auto place:{PublicPlace::Dining,PublicPlace::Common,PublicPlace::Showers,PublicPlace::Shop})
         if(facilityOpen(place)) return {};
@@ -206,6 +214,9 @@ bool Game::mapRoomUnlocked(int id) const {
     const auto& room=atlas_.rooms[id];
     if(room.underConstruction || (atlas_.scheduledClinic && room.kind==R::Clinic && !facilityOpen(PublicPlace::Infirmary))) return false;
     if(room.unlocked || room.kind==R::Stair || room.kind==R::Yard) return true;
+    if(atlas_.board.enabled && atlas_.board.stage==OpStage::Active && !atlas_.board.loud &&
+       room.kind!=R::Vault && room.kind!=R::Armoury && room.kind!=R::Security && room.kind!=R::Cell &&
+       room.kind!=R::Gate && room.kind!=R::ServiceExit && operationHas(eliSlot,opGear(Gear::Disguise))) return true;
     if(room.kind==R::Cell && !prison_.lockdown)
         return facilityOpen(PublicPlace::Dining) || facilityOpen(PublicPlace::Common) || facilityOpen(PublicPlace::Showers) ||
             facilityOpen(PublicPlace::Shop) || (atlas_.scheduledClinic && facilityOpen(PublicPlace::Infirmary));
@@ -239,6 +250,13 @@ bool Game::mapVisible(int floor,MapPoint at) const {
     const int radius=atlas_.revised ? blackout ? 5500 : 8900 : mapSight;
     return atlas_.outside && floor==atlas_.floor && near(at,atlas_.position,radius) &&
         visible(atlas_.floors[floor],atlas_.position,at);
+}
+bool Game::mapCameraSees(const PrisonCamera& camera,MapPoint point) const {
+    if(!near(camera.position,point,2700+std::min(1850,atlas_.security*120))) return false;
+    const int phase=(camera.phase+int(tick_/80))%4;
+    const int dx=point.x-camera.position.x,dy=point.y-camera.position.y;
+    const int forward=std::array{-dy,dx,dy,-dx}[phase],across=phase%2==0 ? dx : dy;
+    return forward>0 && std::abs(across)<forward && visible(atlas_.floors[camera.floor],camera.position,point);
 }
 bool Game::mapCharted(int floor,MapPoint at) const {
     const auto& f=atlas_.floors[floor];
@@ -364,10 +382,15 @@ void Game::mapClose(bool caught) {
     if(map.operation>=0 || caught) ++map.security;
     if(caught) {
         mapFeed(FeedAction::Caught);
-        markCaught(-1);applySanction(map.violent ? 4 : 2);
+        const bool severe=map.board.enabled && map.board.stage==OpStage::Active;
+        const int severity=severe ? map.violent ? 6 : map.operation==0 ? 5 : 4 : map.violent ? 4 : 2;
+        markCaught(-1);applySanction(severity);
         if(map.operation>=0 || map.violent) {
-            days_=std::min(9999,days_+1);log(Kind::DisciplinaryExtension,{},1);
+            const int extra=severe ? map.violent ? 7 : map.operation==0 ? 5 : 3 : 1;
+            days_=std::min(9999,days_+extra);log(Kind::DisciplinaryExtension,{},extra);
         }
+    } else if(map.board.enabled && map.board.stage==OpStage::Active) {
+        settleOperationBoard(map.objective,false);
     } else if(map.haulValue>0 || map.haulCredits>0 || std::ranges::any_of(map.haul,[](int n){return n>0;})) {
         if(map.operation>0 && map.objective && map.deployed.any()) {
             field_.haul=map.haul;field_.haul[cashFind]+=map.haulCredits;
@@ -382,6 +405,7 @@ void Game::mapClose(bool caught) {
             }
         }
     }
+    if(caught) settleOperationBoard(false,true);
     mapSettleCrew(caught);
     if(operation) nextEscape_=tick_+180*minuteSteps();
     map.line=caught ? "The duty desk recorded the incident." : operation && map.objective ? "Eli brought the haul back to the wing." :
@@ -407,7 +431,14 @@ void Game::mapSettleCrew(bool caught,bool escaped) {
         member.state=held ? Caught : Clear;
         if(!held) continue;
         mapFeed(FeedAction::Caught,actor);
-        prison_.people[actor].penalty=std::max(prison_.people[actor].penalty,360);
+        const int penalty=map.board.enabled && map.operation>=0 ? (map.violent ? 1440 : map.operation==0 ? 1080 : 740) : 360;
+        prison_.people[actor].penalty=std::max(prison_.people[actor].penalty,penalty);
+        if(map.board.enabled) {
+            auto& resident=map.board.members[actor];++resident.frustration;
+            setContactRegard(actor,map.violent ? -16 : -8);
+            resident.order.report="I was held by the patrol during the operation. The duty desk has restricted me.";
+            resident.order.status=OrderState::Failed;
+        }
         if(hash(seed_+unsigned(tick_)+actor)%100u>unsigned(std::clamp(55+communityState_.contacts[actor].regard/3,20,90))) {
             encounters_.crew[actor]=0;if(plan_.leader==actor) plan_.leader=-1;
         }
@@ -418,7 +449,7 @@ std::string Game::mapAction(int code) {
     auto& map=atlas_;
     if(code<0 || code/65536>=int(M::Count) || phase_!=Phase::Playing || !operations_) return {};
     const auto move=M(code/65536);
-    const int arg=code%65536;
+    int arg=code%65536;
     const auto record=[&]{input_.push_back({tick_,Action::Count,39,code});};
     const auto say=[&](std::string words) {map.line=std::move(words);return map.line;};
     if(move==M::Enable || move==M::EnableRevised) {
@@ -508,24 +539,56 @@ std::string Game::mapAction(int code) {
         tellContact(actor,std::move(clue));return contactLine_;
     }
     if(move==M::Sneak || move==M::Launch) {
+        auto& board=map.board;
+        const bool modern=board.enabled,final=move==M::Launch;
+        const bool cover=modern && final && board.workCover && atWork() &&
+            board.target==mapWorkRoom(activeWorkAssignment(),calendarDay());
         if(map.outside) return {};
-        if(const auto why=mapEntryBarrier();!why.empty()) return why;
-        if(move==M::Launch && map.operation<0) {
+        if(modern && map.room<0) {
+            if(final) {
+                if(const auto why=operationBarrier();!why.empty()) return why;
+                if(board.workCover && !cover) return "Launch while working a scheduled shift in the target room.";
+            } else if(board.stage!=OpStage::Scout) return "Start a scouting trip from the operation board.";
+        }
+        if(!(cover || (modern && map.room>=0))) if(const auto why=mapEntryBarrier();!why.empty()) return why;
+        if(final && map.operation<0) {
             if(arg>2 || map.room>=0) return "Start an operation from a regular room.";
             if(tick_<nextEscape_) return "Wait for the duty desk to finish its sweep.";
-            if(const auto why=planBarrier();!why.empty()) return why;
+            if(!modern) if(const auto why=planBarrier();!why.empty()) return why;
         }
+        if(modern && map.room>=0 && (encounters_.duel>=0 || visit_.stage!=Stage::Idle))
+            return "Finish the current activity before leaving.";
+        const bool leaveCover=modern && map.room>=0 && board.workCover && !board.leftWorkCover;
+        if(leaveCover && board.eliSneakDay==calendarDay()) return "Eli has already used today's unescorted outing.";
         record();
+        if(modern && ((map.room<0 && !cover) || leaveCover)) board.eliSneakDay=int(calendarDay());
+        if(leaveCover) board.leftWorkCover=true;
+        if(modern) board.peek=-1;
         int start=mapSceneRoom();
         if(start<0) start=0;
         if(move==M::Launch) {
+            if(modern) {
+                board.stage=OpStage::Active;
+                const auto kind=map.rooms[board.target].kind;
+                arg=board.loot ? (kind==R::Vault ? 2 : 1) : 0;
+                if(board.loud) {
+                    board.lockdownUntil=tick_+180*minuteSteps();map.security=std::max(25,map.security);
+                    mapRaiseAlarm("Loud entry reported. Every available patrol is searching the wing.",true);
+                } else if(!board.loot && kind==R::Gate && operationHas(eliSlot,storageKitId(4))) map.rooms[board.target].unlocked=true;
+                normalizeOperationShares();
+            }
             map.operation=arg;map.objective=false;++plan_.runs;++map.security;map.lastCheck=-1;
             map.nextTurn=tick_+170;
             for(auto& member:field_.members) {member.tripGeneration=0;member.earned=0;}
             field_.members[eliSlot].tripGeneration=1;
         }
-        if(move==M::Launch || (field_.surveyDraft && map.room<0 && map.operation<0)) {
-            for(int actor:teamRoster()) if(actor!=eliSlot && (plan_.method==1 || field_.surveyDraft) && deployable(actor)) {
+        if(move==M::Launch || (!modern && field_.surveyDraft && map.room<0 && map.operation<0)) {
+            for(int actor:teamRoster()) if(actor!=eliSlot && (modern ? board.members[actor].attending :
+                (plan_.method==1 || field_.surveyDraft) && deployable(actor))) {
+                if(modern) {
+                    board.members[actor].sneakDay=int(calendarDay());
+                    plan_.members[actor].role=board.loot ? int(Duty::Recover) : int(Duty::Follow);
+                }
                 map.deployed.set(actor);plan_.members[actor].state=Inside;
                 if(move==M::Launch) field_.members[actor].tripGeneration=communityState_.contacts[actor].generation+1;
                 auto& npc=map.actors[actor];const auto& door=map.rooms[start];
@@ -544,15 +607,37 @@ std::string Game::mapAction(int code) {
         }
         map.outside=true;map.room=-1;mapSetPosition(start);
         mapFeed(FeedAction::SlipOut);
-        map.safeUntil=tick_+55;map.watcher=-1;
+        map.safeUntil=tick_+(modern && !board.loud && operationHas(eliSlot,opGear(Gear::Disguise)) ? 100 : 55);map.watcher=-1;
+        if(cover) {
+            map.outside=false;map.room=start;map.origin=start;
+            return say("The shift brought Eli to the target legally. The operation is underway.");
+        }
         marketStage_=MarketStage::Away;prison_.place=PublicPlace::Cell;
         if(map.revised) surveyPrisonFloor(map.floor,map.position,8900,start);
         else mapRemember();
         return say(move==M::Launch ? "Operation started. The crew is using the same prison map." : "Eli slips into the restricted corridors.");
     }
+    if(move==M::Leave && map.board.enabled && map.board.stage==OpStage::Active && map.board.workCover &&
+       !map.outside && map.room==map.origin && map.objective) {
+        record();mapClose(false);return {};
+    }
     if(move==M::Collect && arg==65535 && map.room>=0 && !map.outside) {
         auto& room=map.rooms[map.room];
-        if(!room.stock || room.kind==R::Cell) return "There is nothing loose to take.";
+        if(map.board.enabled && (map.board.stage!=OpStage::Active || !map.board.loot || map.board.target!=map.room))
+            return "Select this room as the target of a loot operation first.";
+        if(!room.stock || (room.kind==R::Cell && (!map.board.enabled || map.room==0))) return "There is nothing loose to take.";
+        if(map.board.enabled && map.board.loud) {
+            if(encounters_.duel>=0) return "Finish the confrontation first.";
+            const auto crew=teamRoster();
+            const auto people=mapPeopleNearby();
+            const auto watch=std::ranges::find_if(people,[&](int id){
+                return std::ranges::find(crew,id)==crew.end() && (isWarden(id) || prison_.people[id].alive());
+            });
+            if(watch!=people.end()) {
+                record();startSocialDuel(*watch);
+                return say(personName(*watch)+" blocks access to the stock.");
+            }
+        }
         const int item=room.kind==R::Shop || room.kind==R::Kitchen || room.kind==R::Dining ? 0 :
             room.kind==R::Laundry || room.kind==R::Stores ? 1 : room.kind==R::Library ? 11 :
             room.kind==R::Security || room.kind==R::Armoury ? 3 : 4+room.fittings;
@@ -568,7 +653,7 @@ std::string Game::mapAction(int code) {
             prison_.wallet-=money;map.haulCredits+=money;map.objective=map.operation==2;
         } else {
             ++map.haul[item];map.haulValue+=findValues[item];
-            if(map.operation==1 && room.kind==R::Shop) map.objective=true;
+            if(map.operation==1 && (room.kind==R::Shop || map.board.enabled)) map.objective=true;
         }
         if(sensitive || room.takeCount>=3) {
             mapRaiseAlarm("The missing stock brought the duty officers to the corridor.");
@@ -590,6 +675,40 @@ std::string Game::mapAction(int code) {
         case M::Steer:
             if(arg<32 && arg!=map.keys && map.pendingRoom<0 && !map.surrenderAt) {record();map.keys=arg;}
             return {};
+        case M::Peek: {
+            const int id=mapRoomAtDoor();
+            if(!map.board.enabled || id<0 || id!=arg) return {};
+            record();map.board.peek=id;
+            const auto& room=map.rooms[id];
+            const bool occupied=std::ranges::any_of(map.actors,[&](const auto& actor){return actor.room==id;});
+            const std::string glimpse=room.kind==R::Stair ? "A landing leads to the next level." :
+                occupied ? "Someone is moving inside." : "No movement is visible from the doorway.";
+            const auto stock=room.stock>=3 ? " Several supplies are visible." : room.stock ? " There are a few loose supplies." : "";
+            return say(room.name+" · "+glimpse+stock);
+        }
+        case M::Leave:
+            if(!map.board.enabled || mapRoomAtDoor()!=map.origin || map.alarm) return "Return to your starting door once the corridor is clear.";
+            record();mapClose(false);return {};
+        case M::CameraControl: {
+            if(!map.board.enabled || map.board.stage!=OpStage::Active || arg>1 || map.board.cctvUntil>tick_) return {};
+            const int item=opGear(arg==0 ? Gear::CameraLoop : Gear::PatrolFeed);
+            int operatorId=eliSlot;
+            if(!operationHas(eliSlot,item)) {
+                const auto crew=teamRoster();
+                const auto user=std::ranges::find_if(crew,[&](int actor){return actor!=eliSlot && map.deployed[actor] && operationHas(actor,item);});
+                if(user==crew.end()) return "Bring that camera item or issue it to a participant.";
+                operatorId=*user;
+            }
+            record();
+            if(operatorId==eliSlot) takeStored(StorageSite::Carry,item);
+            else {
+                auto& items=map.board.members[operatorId].locker;
+                const auto unit=std::ranges::find(items,item,&StoredItem::id);
+                items.erase(unit);
+            }
+            map.board.cameraOverride=arg==1;map.board.cctvUntil=tick_+360;
+            return say(arg==0 ? "The corridor camera feed is briefly on a loop." : "The crew display briefly marks patrols on this floor.");
+        }
         case M::Enter: case M::Key: case M::Force: {
             const int id=mapRoomAtDoor();
             if(id<0 || id!=arg) return "Stand beside the door first.";
@@ -608,7 +727,8 @@ std::string Game::mapAction(int code) {
                 else --plan_.members[eliSlot].kit[item];
             };
             const bool exit=room.kind==R::Gate || room.kind==R::ServiceExit;
-            if(exit && map.operation!=0) return "Start a jailbreak operation to try the boundary.";
+            if(exit && (map.operation!=0 || (map.board.enabled && id!=map.board.target)))
+                return "Use the boundary selected for the jailbreak.";
             if(room.kind==R::Vault && move==M::Enter && !room.unlocked) return "The vault requires a blue seal or a one-use breach charge.";
             if(id==0 && map.alarm) return "Returning to the cell won't stop the search while the alarm is active.";
             if(move==M::Enter && !open && !(exit && map.objective)) return "The door is locked.";
@@ -619,7 +739,7 @@ std::string Game::mapAction(int code) {
             record();
             if(move==M::Force) {
                 if(toolCount(5,tile)) consume(5,tile);
-                mapRaiseAlarm("The forced entry has drawn a patrol.",false);
+                mapRaiseAlarm("The forced entry has drawn a patrol.",map.board.enabled && map.board.loud);
             }
             if(move!=M::Enter && room.kind!=R::Cell) room.unlocked=true;
             mapFeed(move==M::Force ? FeedAction::ForceDoor : move==M::Key ? FeedAction::Unlock :
@@ -642,6 +762,7 @@ std::string Game::mapAction(int code) {
             const auto crew=teamRoster();
             if(crew.size()<2) return "No crew is close enough to call.";
             record();map.summonAt=tick_+210;mapFeed(FeedAction::Whistle);
+            if(map.board.enabled) map.board.whistleUntil=tick_+120*minuteSteps();
             for(int id:crew) if(id!=eliSlot && map.actors[id].floor==map.floor && map.actors[id].outside)
                 map.actors[id].turnAt=tick_;
             return say("Eli whistles for crew on this floor.");
@@ -685,6 +806,13 @@ void Game::tickPrisonMap() {
     if(!map.enabled || (!map.outside && map.room<0 && !map.excursion.ends && tick_%minuteSteps()!=0)) return;
     const int minute=int((tick_/minuteSteps()+480)%1440);
     const auto day=calendarDay();
+    if(map.board.enabled && map.board.stage==OpStage::Active && map.board.workCover &&
+       !map.outside && map.room==map.origin && !atWork()) {
+        mapClose(false);return;
+    }
+    if(map.board.enabled && map.board.lockdownUntil && tick_>=map.board.lockdownUntil) {
+        map.board.lockdownUntil=0;map.security=std::min(12,map.security);
+    }
     if(map.outside && map.surrenderAt>0 && tick_>=map.surrenderAt) {mapClose(true);return;}
     if(map.scheduledClinic && map.room>=0 && map.rooms[map.room].kind==R::Clinic && !facilityOpen(PublicPlace::Infirmary)) {
         mapSetPosition(map.room);map.outside=true;map.room=-1;prison_.place=PublicPlace::Cell;
@@ -700,6 +828,7 @@ void Game::tickPrisonMap() {
         }
         if(kind==R::Gate || kind==R::ServiceExit) {
             escapeRoute_=map.violent ? 1 : 0;
+            settleOperationBoard(true,false);
             mapSettleCrew(false,true);map.outside=false;map.room=-1;
             map.line="Eli crossed the outer boundary.";
             finish(Phase::Escaped);
@@ -735,6 +864,18 @@ void Game::tickPrisonMap() {
     if(map.outside && confined()) {mapClose(false);return;}
     if(tick_%5!=0) return;
     if(tick_%minuteSteps()==0) {
+        if(map.board.enabled && minute==0) {
+            for(int id=1;id<int(map.rooms.size());++id) {
+                auto& room=map.rooms[id];
+                if(room.kind==R::Stair || room.kind==R::Gate || room.kind==R::ServiceExit) continue;
+                const auto supply=hash(seed_+unsigned(day)*7559u+id*193u);
+                if(room.stock<3 && supply%4==0) {
+                    ++room.stock;
+                    room.takeCount=std::max(0,room.takeCount-1);
+                }
+                if(room.kind!=R::Yard) room.unlocked=false;
+            }
+        }
         const auto slot=service_.today.plan.work[constructionJob];
         const int site=slot.start>=0 && minute>=slot.start && minute<slot.end ? mapWorkRoom(constructionJob,day) : -1;
         for(int i=0;i<int(map.rooms.size());++i) map.rooms[i].underConstruction=i==site;
@@ -766,7 +907,7 @@ void Game::tickPrisonMap() {
             actorMovement(id).activity==ActorRoutine::Away;
     };
     if(excursion.ends && (tick_>=excursion.ends || prison_.lockdown)) excursion={};
-    if(!excursion.ends && day>0 && minute>=650 && minute<1270 && tick_%(35*minuteSteps())==0 &&
+    if(!map.board.enabled && !excursion.ends && day>0 && minute>=650 && minute<1270 && tick_%(35*minuteSteps())==0 &&
        !prison_.lockdown && hash(seed_+unsigned(day)*801u+minute)%9==0) {
         std::vector<int> candidates,rooms;
         for(int id=0;id<inmateCount;++id)
@@ -827,13 +968,15 @@ void Game::tickPrisonMap() {
             a.cargo=-1;a.cargoCredits=0;
         }
         const bool runner=order && map.outside && map.operation>0 && order->role==int(Duty::Recover) && order->state==Inside;
+        const bool boardCrew=map.board.enabled && order;
         int objective=-1;
         if(runner) for(int i=0;i<int(map.rooms.size());++i) {
             const auto& room=map.rooms[i];
-            const bool isTarget=map.operation==2 ? room.kind==R::Vault :
+            const bool isTarget=boardCrew ? i==map.board.target : map.operation==2 ? room.kind==R::Vault :
                 room.kind==R::Shop && i==mapAssignmentRoom(PublicPlace::Shop,day,eliSlot);
+            const bool key=boardCrew ? operationHas(id,storageKitId(map.board.loud ? 5 : 4)) : order->kit[4] || (plan_.loud && order->kit[5]);
             if(isTarget && room.stock>0 && !room.underConstruction &&
-               (room.unlocked || order->kit[4] || (plan_.loud && order->kit[5]))) {objective=i;break;}
+               (room.unlocked || (boardCrew && mapRoomUnlocked(i)) || key)) {objective=i;break;}
         }
         if(!officer && a.room>=0 && ((rival && a.room==excursion.room) || (runner && a.room==objective))) {
             auto& room=map.rooms[a.room];
@@ -924,7 +1067,12 @@ void Game::tickPrisonMap() {
         }
         const bool fleeing=!officer && a.pursuitUntil>tick_;
         if(fleeing) objective=id+1;
-        const bool follow=!fleeing && objective<0 && teammate && map.outside && (map.deployed[id] || tick_<map.summonAt);
+        const bool whistle=map.board.enabled ? tick_<map.board.whistleUntil && !officer && operationFollows(id) &&
+            (map.deployed[id] || map.board.members[id].sneakDay!=day || map.board.members[id].heardCall==map.board.whistleUntil) : tick_<map.summonAt;
+        const bool follow=!fleeing && objective<0 && teammate && map.outside && (map.deployed[id] || whistle);
+        if(map.board.enabled && follow && whistle && !map.deployed[id] && a.floor==map.floor && a.outside && a.room<0 &&
+           visible(map.floors[a.floor],a.position,map.position) && near(a.position,map.position,mapRadioHearing))
+            {map.board.members[id].sneakDay=int(day);map.board.members[id].heardCall=map.board.whistleUntil;}
         const int destination=objective>=0 ? objective : a.destination;
         const int targetFloor=a.searching || follow ? map.floor : destination>=0 ? map.rooms[destination].floor : a.floor;
         if(a.room>=0 && (follow || destination!=a.room) && tick_>=a.feed.until) {
@@ -978,9 +1126,15 @@ void Game::tickPrisonMap() {
                     if(near(a.position,dest.door,450)) {
                         auto opening=FeedAction::OpenDoor;
                         if(runner && destination==objective && !fleeing && !dest.unlocked) {
-                            if(order->kit[4]) opening=FeedAction::Unlock;
+                            if(boardCrew && mapRoomUnlocked(destination)) opening=FeedAction::OpenDoor;
+                            else if(boardCrew ? !map.board.loud : order->kit[4]>0) opening=FeedAction::Unlock;
                             else {
-                                opening=FeedAction::ForceDoor;--order->kit[5];
+                                opening=FeedAction::ForceDoor;
+                                if(boardCrew) {
+                                    auto& items=map.board.members[id].locker;
+                                    const auto unit=std::ranges::find(items,storageKitId(5),&StoredItem::id);
+                                    if(unit!=items.end()) items.erase(unit);
+                                } else --order->kit[5];
                                 mapRaiseAlarm("A crew member forced a door. The patrol is responding.");
                             }
                             dest.unlocked=true;
@@ -1066,12 +1220,9 @@ void Game::tickPrisonMap() {
             map.line="Eli loses his footing on the wet floor. Walking is steadier.";
         }
     }
-    if(!map.alarm && !(incident && map.incidentKind==0)) for(const auto& camera:map.cameras) {
-        if(camera.floor!=map.floor || !near(camera.position,map.position,2700+std::min(1850,map.security*120))) continue;
-        const int phase=(camera.phase+int(tick_/80))%4;
-        const int dx=map.position.x-camera.position.x,dy=map.position.y-camera.position.y;
-        const int forward=std::array{-dy,dx,dy,-dx}[phase], across=phase%2==0 ? dx : dy;
-        if(forward>0 && std::abs(across)<forward && visible(map.floors[map.floor],camera.position,map.position)) {
+    if(!map.alarm && !(incident && map.incidentKind==0) &&
+       !(map.board.enabled && !map.board.cameraOverride && map.board.cctvUntil>tick_)) for(const auto& camera:map.cameras) {
+        if(camera.floor==map.floor && mapCameraSees(camera,map.position)) {
             mapRaiseAlarm("A camera caught movement. The officers have Eli's last position.");break;
         }
     }
@@ -1082,6 +1233,9 @@ void Game::tickPrisonMap() {
         if(isWarden(id)) {
             if(near(a.position,map.position,3200+std::min(1900,map.security*110))) {
                 witness=id;
+                const bool disguise=map.board.enabled && map.board.stage==OpStage::Active && !map.board.loud &&
+                    !(map.keys&gallerySprint) && operationHas(eliSlot,opGear(Gear::Disguise));
+                if(disguise && !map.alarm && !near(a.position,map.position,1250)) continue;
                 if(!map.alarm) mapRaiseAlarm(personName(id)+" saw Eli and called for a capture patrol.");
                 if(a.feed.until<=tick_) mapFeed(FeedAction::Search,id);
                 if(near(a.position,map.position,1150) && tick_>map.pursuitAt+40) {mapClose(true);return;}

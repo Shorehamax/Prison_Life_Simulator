@@ -139,7 +139,8 @@ struct Session {
     Tick autoSavedAt{};
     int admissionLevel{}, attemptedLevel{};
     Tick postedWeek{}, readPlan{}, lastMenuTurn=-1, shownRegistration=-1;
-    bool useRefinedServices=true, useRegistrationRounds=true, useStorage=true, usePrisonMap=true;
+    bool useRefinedServices=true, useRegistrationRounds=true, useStorage=true, usePrisonMap=true, useOperationBoard=true;
+    int operationDrag=-1;
     void retainUnlocks() {
         if(!game.progressive() || game.progressLevel()<=admissionLevel || game.progressLevel()==attemptedLevel) return;
         attemptedLevel=game.progressLevel();
@@ -205,8 +206,11 @@ struct Session {
         game=std::move(restored);
         if(useRefinedServices && !screen.legacyControls) game.enableRefinedServices();
         if(useRegistrationRounds && !screen.legacyControls) game.enableRegistrationRounds();
-        if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));game.fieldAction(fieldCode(FieldAction::FreeMotion));if(useStorage) game.storageAction(storageCommand(StorageAction::Enable));}
-        if(usePrisonMap && !screen.legacyControls) game.mapAction(mapCode(MapMove::EnableRevised));
+        if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.exchangeDeal(-2);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));game.fieldAction(fieldCode(FieldAction::FreeMotion));if(useStorage) game.storageAction(storageCommand(StorageAction::Enable));}
+        if(usePrisonMap && !screen.legacyControls) {
+            game.mapAction(mapCode(MapMove::EnableRevised));
+            if(useOperationBoard) game.operationAction(operationCode(OperationMove::Enable));
+        }
         galleryHeld.fill(false);stopGalleryAfterLoad=true;nextGalleryStepSound=0;screen.galleryCrewOffset=0;
         lastMenuTurn=-1;shownRegistration=-1;screen.formDay=-1;
         screen.dayChoice=game.days();screen.daysText=std::to_string(screen.dayChoice);screen.packed=game.property();
@@ -363,7 +367,7 @@ struct Session {
         screen.noticePause=false;
         if(p==Panel::People) {
             screen.dealOffer=screen.dealWant=Game::exchangeEmpty;screen.dealDraft={};
-            screen.dealCounter.reset();screen.incomingBid=false;screen.dealPages={};screen.dealReply.clear();
+            screen.dealCounter.reset();screen.incomingBid=false;screen.dealPages={};screen.tradeScroll={};screen.draggedDeal=-1;screen.dealReply.clear();startInformation(0);
         }
         screen.panel=screen.panel==p ? Panel::None : p;
         screen.scroll=0;screen.focus=-1;
@@ -371,6 +375,111 @@ struct Session {
     void openLocker(int tab) {
         screen.lockerTab=tab;screen.lockerItem=-1;screen.lockerPage=0;
         open(Panel::Locker);
+    }
+    void moveTradeRow(int encoded,int quantity) {
+        if(screen.panel!=Panel::People || screen.peopleTab!=2 || screen.dealCounter || !game.tradeWilling(screen.inmate)) return;
+        constexpr int stride=Game::exchangeEmpty+1;
+        const int lane=encoded/stride,item=encoded%stride;
+        if(encoded<0 || lane>=4) return;
+        const bool mine=lane%2==0,returning=lane>=2;
+        auto& terms=screen.dealDraft;
+        int& amount=item==Game::exchangeEmpty ? (mine ? terms.pay : terms.charge) :
+            (mine ? terms.give[item] : terms.want[item]);
+        const int held=item==Game::exchangeEmpty ? game.tradeMoney(screen.inmate,mine) : game.exchangeStock(screen.inmate,item,mine);
+        const int available=returning ? amount : std::max(0,held-amount);
+        const int units=quantity<0 ? available : std::min(available,quantity);
+        amount+=returning ? -units : units;
+        screen.dealReply.clear();
+    }
+    void startInformation(int mode) {
+        screen.infoMode=std::clamp(mode,0,2);
+        screen.infoSelection=mode==1 && game.question().actor==screen.inmate ? game.question().topic : -1;
+        screen.infoItem=-1;screen.infoCredits=0;screen.infoScroll={};screen.draggedInfo=-1;
+        screen.infoFinished=false;screen.infoReply.clear();screen.estimateText.clear();screen.editEstimate=false;
+    }
+    bool infoTableOpen() const {
+        return screen.panel==Panel::People && screen.peopleTab==1 && game.operations() && !screen.legacyControls;
+    }
+    bool infoSubjectAvailable(int subject) const {
+        if(screen.inmate<0 || screen.inmate>=actorCount) return false;
+        if(screen.infoMode==1) return game.question().actor==screen.inmate;
+        if(screen.infoMode==2) return game.prisonMap().enabled && subject>=0 && subject<actorCount &&
+            subject!=screen.inmate && game.prisonMap().notes[subject].topic>=0;
+        if(subject>=0 && subject<int(infoNames.size())) return true;
+        if(subject==infoClinic) return game.operations();
+        if(subject==infoSketch) return game.prisonMap().enabled;
+        if(subject>=infoDistrict && subject<infoDistrict+3) return !game.prisonMap().enabled && game.field().clock.enabled;
+        const int job=subject-infoWorkBase;
+        return job>=0 && job<game.workListingCount() && game.applicationsPosted() &&
+            game.dailyPlan(game.calendarDay()+1).work[job].start>=0;
+    }
+    void moveInfoRow(int encoded,int quantity) {
+        if(!infoTableOpen() || screen.infoFinished || screen.infoMode==2 || !infoSubjectAvailable(screen.infoSelection) ||
+            encoded<0 || encoded>=2*infoRowStride) return;
+        const int item=encoded%infoRowStride;
+        const bool returning=encoded>=infoRowStride;
+        const bool answer=screen.infoMode==1;
+        if(item==infoCurrency) {
+            const bool fixed=!answer && screen.infoSelection>=infoDistrict && screen.infoSelection<infoDistrict+3;
+            const int maximum=std::min(fixed ? 3 : 15,game.tradeMoney(screen.inmate,!answer));
+            if(fixed && maximum<3) return;
+            const int available=returning ? screen.infoCredits : std::max(0,maximum-screen.infoCredits);
+            const int units=quantity<0 || fixed ? available : std::min(available,quantity);
+            if(units<=0) return;
+            screen.infoCredits+=returning ? -units : units;
+            if(!returning) screen.infoItem=-1;
+        } else {
+            if(returning) {if(screen.infoItem!=item) return;screen.infoItem=-1;}
+            else {
+                if(!answer && screen.infoSelection>=int(infoNames.size())) return;
+                const int count=answer ? game.exchangeStock(screen.inmate,item,false) : game.personalStock(Goods(item));
+                if(count<=0) return;
+                screen.infoItem=item;screen.infoCredits=0;
+            }
+        }
+        screen.infoReply.clear();
+    }
+    void sendInformation(bool pass=false) {
+        if(!infoTableOpen() || screen.infoFinished || screen.inmate<0 || screen.inmate>=actorCount) return;
+        const int actor=screen.inmate,s=screen.infoSelection,m=screen.infoMode;
+        auto fail=[&](std::string reason){screen.infoReply=std::move(reason);};
+        if(!infoSubjectAvailable(s)) {fail("The information is no longer available.");return;}
+        if(pass && m!=1) return;
+        if(!pass && m==1 && screen.estimateText.empty()) {fail("Enter an estimate first.");return;}
+        const int payment=screen.infoCredits,item=screen.infoItem;
+        if(!pass && (payment<0 || payment>15 || (payment && item>=0) || item>=infoCurrency ||
+            (payment>0 && game.tradeMoney(actor,m==0)<payment))) {
+            fail("Check the payment on the table.");return;
+        }
+        if(!pass && item>=0 && (m==2 || (m==0 && s>=int(infoNames.size())) ||
+            (m==1 ? game.exchangeStock(actor,item,false) : game.personalStock(Goods(item)))==0)) {
+            fail("That item is no longer available for this exchange.");return;
+        }
+        std::string response;
+        if(m==1 || (m==0 && s<int(infoNames.size()))) {
+            const auto action=pass ? CommunityAction::DeclineQuestion : m==1 ? CommunityAction::Answer :
+                item>=0 ? CommunityAction::AskInfoForItem : CommunityAction::AskInfo;
+            const int value=pass ? 0 : m==1 ? estimate()*32+(item>=0 ? 16+item : payment) : s*16+(item>=0 ? item : payment);
+            if(auto reason=game.communityBarrier(action,actor,value);!reason.empty()) {fail(reason);return;}
+            game.interact(action,actor,value);response=game.contactLine();
+        } else if(m==2) {
+            response=game.mapAction(mapCode(MapMove::SellNote,actor*64+s));
+            if(game.encounters().duel>=0) {screen.panel=Panel::None;notice(response);return;}
+        } else if(s==infoClinic || s>=infoWorkBase) {
+            const auto action=s==infoClinic ? HomeAction::AskNote : HomeAction::AskWork;
+            const int value=s==infoClinic ? actor*16+payment : actor*512+(s-infoWorkBase)*16+payment;
+            if(auto reason=game.homeBarrier(action,value);!reason.empty()) {fail(reason);return;}
+            game.homeAction(action,value);
+            response=game.subtitle().words;
+        } else if(s==infoSketch) {
+            response=game.mapAction(mapCode(MapMove::AskRoute,actor*32+payment));
+        } else if(s>=infoDistrict && s<infoDistrict+3) {
+            game.fieldAction(fieldCode(FieldAction::Sketch,actor,s-infoDistrict+(payment>0 ? 3 : 0)));
+            response=game.field().said;
+        } else {fail("Choose information first.");return;}
+        screen.infoFinished=true;screen.draggedInfo=-1;screen.editEstimate=false;
+        screen.infoReply=game.personName(actor)+": "+(response.empty() ? "There is no new information to share." : response);
+        notice({});
     }
     void digit(unsigned code) {
         if(screen.panel==Panel::Console) {
@@ -472,7 +581,7 @@ struct Session {
             c.command!=Command::RemoveQueuedActivity && c.command!=Command::Stop)
             interface.dismissWorldMenu();
         if(screen.panel==Panel::People && (c.command==Command::ClosePanel || c.command==Command::PeopleTab || c.command==Command::SessionMenu)) {
-            screen.dealCatalog=-1;
+            screen.dealCatalog=-1;screen.draggedInfo=-1;
             if(screen.incomingBid) {
                 game.socialAction(Game::socialCode(screen.inmate,Game::SocialMove::PassOffer));
                 screen.incomingBid=false;screen.dealCounter.reset();screen.dealDraft={};
@@ -508,10 +617,13 @@ struct Session {
                     }
                     game=Game(writing,game.seed(),days,false,true,true,true,admissionLevel,useRenovations,useRenovations,useEnterprise,useCommunal,useCommunity,useOperations,!screen.legacyControls); game.setProperty(screen.packed); game.setDeathSentence(screen.deathSentence);
                     screen.dayChoice=days; game.begin();
-                    if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));game.fieldAction(fieldCode(FieldAction::FreeMotion));if(useStorage) game.storageAction(storageCommand(StorageAction::Enable));}
+                    if(!screen.legacyControls) {game.encounter(encounterCode(EncounterAction::Enable));game.planAction(planCode(PlanAction::Enable));game.fieldAction(fieldCode(FieldAction::Enable));game.exchangeDeal(-1);game.exchangeDeal(-2);game.socialAction(-2);game.fieldAction(fieldCode(FieldAction::LiveClock));game.fieldAction(fieldCode(FieldAction::FreeMotion));if(useStorage) game.storageAction(storageCommand(StorageAction::Enable));}
                     if(useRefinedServices && !screen.legacyControls) game.enableRefinedServices();
                     if(useRegistrationRounds && !screen.legacyControls) game.enableRegistrationRounds();
-                    if(usePrisonMap && !screen.legacyControls) game.mapAction(mapCode(MapMove::EnableRevised));
+                    if(usePrisonMap && !screen.legacyControls) {
+            game.mapAction(mapCode(MapMove::EnableRevised));
+            if(useOperationBoard) game.operationAction(operationCode(OperationMove::Enable));
+        }
                     screen.paused=false;
                     screen.panel=Panel::None; screen.notice.clear(); remainder=0;
                 }
@@ -696,7 +808,19 @@ struct Session {
                     screen.planTab=2;screen.planPerson=0;open(Panel::TeamLocker);
                 }
                 break;
-            case Command::PlanTab: screen.planTab=c.argument;break;
+            case Command::PlanTab: screen.planTab=c.argument;screen.operationPage=0;break;
+            case Command::OperationMember: screen.operationMember=c.argument;break;
+            case Command::OperationPage: screen.operationPage=c.argument;break;
+            case Command::OperationSupply: screen.operationSupply=c.argument;break;
+            case Command::OperationShare:
+                game.operationAction(operationCode(OperationMove::Share,c.argument*128+
+                    (game.prisonMap().board.shares[c.argument]==100 ? 0 : std::min(100,game.prisonMap().board.shares[c.argument]+5))));
+                break;
+            case Command::OperationDo: {
+                const auto message=game.operationAction(c.argument);
+                if(!message.empty()) notice(message);
+                break;
+            }
             case Command::PrisonMap: useMap(c.argument);break;
             case Command::MapFloor: screen.mapFloor=c.argument;break;
             case Command::ProfileActor: screen.profileActor=c.argument;break;
@@ -708,6 +832,9 @@ struct Session {
                 if(game.encounters().duel>=0) screen.panel=Panel::None;
                 break;
             case Command::FieldOpen:
+                if(game.prisonMap().board.enabled && c.argument/64==4) {
+                    screen.planTab=0;screen.operationPage=0;open(Panel::PlanBoard);break;
+                }
                 if(c.argument/64==3) screen.haulDeferred=false;
                 screen.fieldReply.clear();screen.fieldPage=c.argument/64;screen.fieldActor=c.argument%64;screen.fieldIndex=0;screen.fieldRecipient=0;
                 screen.panel=Panel::Field;break;
@@ -739,30 +866,45 @@ struct Session {
                     if(game.encounters().maze) {screen.panel=Panel::None;screen.paused=false;}
                 }
                 break;
+            case Command::InfoMode:
+                if(infoTableOpen() && c.argument!=screen.infoMode &&
+                    (c.argument==0 || (c.argument==1 && game.question().actor==screen.inmate) ||
+                    (c.argument==2 && game.prisonMap().enabled))) startInformation(c.argument);
+                break;
+            case Command::InfoPick:
+                if(infoTableOpen() && !screen.infoFinished && screen.infoMode!=1 && infoSubjectAvailable(c.argument)) {
+                    screen.infoSelection=c.argument;screen.infoItem=-1;screen.infoCredits=0;
+                    screen.infoReply.clear();screen.infoScroll[0]=0;
+                }
+                break;
+            case Command::InfoRow: moveInfoRow(c.argument,1);break;
+            case Command::InfoCash: moveInfoRow((c.argument>0 ? 0 : infoRowStride)+infoCurrency,5);break;
+            case Command::InfoScroll:
+                if(infoTableOpen() && c.argument>=0 && c.argument/4096<3)
+                    screen.infoScroll[c.argument/4096]=std::clamp(c.argument%4096,0,interface.infoMaxOffset(c.argument/4096));
+                break;
+            case Command::InfoClear:
+                if(infoTableOpen() && !screen.infoFinished) {screen.infoItem=-1;screen.infoCredits=0;screen.infoReply.clear();}
+                break;
+            case Command::InfoSend: sendInformation();break;
+            case Command::InfoPass: sendInformation(true);break;
             case Command::DealCatalog:
                 if(c.argument<0) screen.dealCatalog=-1;
                 else {screen.dealCatalog=c.argument%2;screen.dealCatalogPage=c.argument/2;}
                 break;
             case Command::DealOffer: screen.dealOffer=c.argument;screen.dealCatalog=-1;break;
             case Command::DealWant: screen.dealWant=c.argument;screen.dealCatalog=-1;break;
-            case Command::DealCash: {
-                if(screen.dealCounter) break;
-                const bool mine=c.argument<4;
-                int& cash=mine ? screen.dealDraft.pay : screen.dealDraft.charge;
-                cash=std::clamp(cash+std::array{-1,1,5}.at(c.argument%4),0,mine ? game.credits() : 10000);
-                screen.dealReply.clear();break;
-            }
-            case Command::DealQuantity: {
-                if(screen.dealCounter) break;
-                const int id=c.argument/4;
-                const bool mine=(c.argument&2)==0;
-                auto& side=mine ? screen.dealDraft.give : screen.dealDraft.want;
-                auto& qty=side.at(id);
-                qty=std::clamp(qty+((c.argument&1) ? 1 : -1),0,game.exchangeStock(screen.inmate,id,mine));
-                const int row=int(std::count_if(side.begin(),side.begin()+id,[](int n){return n>0;}));
-                screen.dealPages[mine ? 0 : 1]=row/3;screen.dealReply.clear();break;
-            }
-            case Command::DealPage: screen.dealPages[c.argument%2]=c.argument/2;break;
+            case Command::DealCash:
+                moveTradeRow(c.argument*(Game::exchangeEmpty+1)+Game::exchangeEmpty,5);break;
+            case Command::DealRow:
+                moveTradeRow(c.argument,1);break;
+            case Command::DealScroll:
+                if(c.argument>=0 && c.argument/4096<4)
+                    screen.tradeScroll[c.argument/4096]=std::clamp(c.argument%4096,0,interface.tradeMaxOffset(c.argument/4096));
+                break;
+            case Command::DealClear:
+                if(!screen.dealCounter) {screen.dealDraft={};screen.tradeScroll={};screen.dealReply.clear();}
+                break;
             case Command::SocialChoice:
                 game.socialAction(c.argument);screen.peopleTab=7;screen.focus=-1;notice({});
                 if(game.encounters().duel>=0) {screen.panel=Panel::None;sound(Sound::Swish);}
@@ -770,10 +912,14 @@ struct Session {
                 break;
             case Command::BidReply:
                 if(c.argument==1 && screen.dealCounter) {
-                    screen.dealDraft=*screen.dealCounter;screen.dealCounter.reset();screen.dealPages={};
+                    screen.dealDraft=*screen.dealCounter;screen.dealCounter.reset();screen.tradeScroll={};
                     // The caller asks without knowing Eli's inventory; his editable slip contains only goods he can deliver.
-                    for(int id=0;id<Game::exchangeEmpty;++id)
+                    for(int id=0;id<Game::exchangeEmpty;++id) {
                         screen.dealDraft.give[id]=std::min(screen.dealDraft.give[id],game.exchangeStock(screen.inmate,id,true));
+                        screen.dealDraft.want[id]=std::min(screen.dealDraft.want[id],game.exchangeStock(screen.inmate,id,false));
+                    }
+                    screen.dealDraft.pay=std::min(screen.dealDraft.pay,game.tradeMoney(screen.inmate,true));
+                    screen.dealDraft.charge=std::min(screen.dealDraft.charge,game.tradeMoney(screen.inmate,false));
                     screen.dealReply="Offer different terms, then send them for consideration.";
                 } else if(c.argument==0) {
                     game.socialAction(Game::socialCode(screen.inmate,Game::SocialMove::PassOffer));
@@ -782,6 +928,7 @@ struct Session {
                 break;
             case Command::DealDecline: screen.dealCounter.reset();screen.dealReply="Back to your original terms.";break;
             case Command::DealSubmit: {
+                if(!game.tradeWilling(screen.inmate)) {screen.dealReply="Trading is unavailable right now.";break;}
                 const auto terms=screen.dealCounter.value_or(screen.dealDraft);
                 if(screen.incomingBid && screen.dealCounter) {
                     bool missing=false;
@@ -792,7 +939,7 @@ struct Session {
                     if(missing) break;
                 }
                 auto reply=game.proposeTrade(screen.inmate,terms);
-                screen.dealReply=reply.words;screen.dealCounter=reply.counter;screen.dealPages={};
+                screen.dealReply=reply.words;screen.dealCounter=reply.counter;screen.tradeScroll={};
                 if(screen.incomingBid && !reply.accepted && !reply.counter && screen.dealDraft.encode()==game.socialLife().bid.encode())
                     screen.dealCounter=game.socialLife().bid;
                 if(reply.accepted) screen.incomingBid=false;
@@ -1043,8 +1190,12 @@ struct Session {
                 if(game.hasCompany()) {if(game.inCorner()) screen.inmate=game.cornerGuest();open(Panel::People);}
                 break;
             case Command::PeopleTab:
-                if(screen.peopleTab==4 && c.argument==0 && !screen.legacyControls) contact(CommunityAction::Talk,0);
-                screen.peopleTab=std::clamp(c.argument,0,7);screen.focus=-1;break;
+                if(game.tradeTable() && (c.argument==2 || c.argument==6) && !game.tradeWilling(screen.inmate)) break;
+                if(screen.peopleTab==4 && c.argument==0 && !screen.legacyControls &&
+                    game.question().actor!=screen.inmate && game.invitation().actor!=screen.inmate) contact(CommunityAction::Talk,0);
+                if(c.argument==1 && screen.peopleTab!=1 && game.operations() && !screen.legacyControls)
+                    startInformation(game.question().actor==screen.inmate ? 1 : 0);
+                screen.peopleTab=std::clamp(c.argument,0,7);screen.focus=-1;screen.draggedDeal=-1;screen.draggedInfo=-1;break;
             case Command::ChooseTopic: screen.topic=std::clamp(c.argument,0,int(infoNames.size())-1);break;
             case Command::ChooseGood: screen.good=std::clamp(c.argument,0,int(Goods::Count)-1);break;
             case Command::OfferPrice: screen.offerPrice=std::clamp(screen.offerPrice+c.argument,0,15);break;
@@ -1108,6 +1259,7 @@ struct Session {
         if(game.field().ledgerOpen) game.fieldAction(fieldCode(FieldAction::Ledger));
         if(game.field().meeting) game.fieldAction(fieldCode(FieldAction::CloseMeeting));
         if(!screen.legacyControls && game.field().enabled && !game.trading()) game.exchangeDeal(-1);
+        if(!screen.legacyControls && game.trading() && !game.tradeTable()) game.exchangeDeal(-2);
         if(!screen.legacyControls && game.plan().enabled && !game.field().enabled && !game.plan().live)
             game.fieldAction(fieldCode(FieldAction::Enable));
         if(!screen.legacyControls && game.trading() && !game.socialLife().occasionalBids) game.socialAction(-2);
@@ -1119,6 +1271,9 @@ struct Session {
             game.storageAction(storageCommand(StorageAction::Enable));
         if(usePrisonMap && !screen.legacyControls && !game.prisonMap().scheduledClinic && !game.encounters().maze && !game.plan().live)
             game.mapAction(mapCode(MapMove::EnableRevised));
+        if(usePrisonMap && useOperationBoard && !screen.legacyControls && game.prisonMap().enabled &&
+           !game.prisonMap().board.enabled && !game.prisonMap().outside && game.prisonMap().room<0)
+            game.operationAction(operationCode(OperationMove::Enable));
         if(stopGalleryAfterLoad) {clearGalleryKeys();stopGalleryAfterLoad=false;}
         const auto stage=game.shift().stage;
         const bool walking=stage==ShiftStage::Departing || stage==ShiftStage::Returning;
@@ -1215,6 +1370,11 @@ struct Session {
         sound(Sound::Paper);
     }
     void movePointer(float x,float y) {
+        if(operationDrag>=0 && screen.panel==Panel::PlanBoard) {
+            const int percentage=interface.operationShareAt(x);
+            if(percentage!=game.prisonMap().board.shares[operationDrag])
+                game.operationAction(operationCode(OperationMove::Share,operationDrag*128+percentage));
+        }
         if(drag) camera.orbit(x-cursorX,y-cursorY);
         cursorX=x;cursorY=y;
         interface.dragWorldScroll(y);
@@ -1240,6 +1400,25 @@ struct Session {
     }
     void primaryPointer(bool pressed,bool stack=false) {
         if(!pressed) {
+            operationDrag=-1;
+            if(screen.draggedInfo>=0) {
+                const int encoded=screen.draggedInfo;screen.draggedInfo=-1;
+                const int from=encoded/infoRowStride,target=interface.infoLaneAt(cursorX,cursorY);
+                const bool click=std::hypot(cursorX-screen.grabbedX,cursorY-screen.grabbedY)<5.f;
+                if((click && target==from) || target==(from^1)) {
+                    sound(Sound::Click);moveInfoRow(encoded,screen.dragStack ? -1 : 1);
+                }
+            }
+            if(screen.draggedDeal>=0) {
+                const int encoded=screen.draggedDeal;
+                screen.draggedDeal=-1;
+                const int from=encoded/(Game::exchangeEmpty+1),target=interface.tradeLaneAt(cursorX,cursorY);
+                const bool click=std::hypot(cursorX-screen.grabbedX,cursorY-screen.grabbedY)<5.f;
+                if((click && target==from) || target==(from^2)) {
+                    sound(Sound::Click);
+                    moveTradeRow(encoded,screen.dragStack ? -1 : 1);
+                }
+            }
             interface.endWorldScroll();
             if(screen.draggedStorage>=0) {
                 const int encoded=screen.draggedStorage;
@@ -1256,8 +1435,20 @@ struct Session {
         screen.focus=-1;
         if(screen.panel==Panel::None && interface.beginWorldScroll(cursorX,cursorY)) return;
         const auto control=interface.hit(cursorX,cursorY);
+        if(infoTableOpen() && control.command==Command::InfoRow) {
+            screen.draggedInfo=control.argument;screen.grabbedX=cursorX;screen.grabbedY=cursorY;screen.dragStack=stack;return;
+        }
+        if(screen.panel==Panel::People && screen.peopleTab==2 && control.command==Command::DealRow) {
+            screen.draggedDeal=control.argument;screen.grabbedX=cursorX;screen.grabbedY=cursorY;screen.dragStack=stack;
+            return;
+        }
         if(screen.panel==Panel::Storage && control.command==Command::StorageItem) {
             screen.draggedStorage=control.argument;screen.grabbedX=cursorX;screen.grabbedY=cursorY;screen.dragStack=stack;
+        }
+        if(control.command==Command::OperationShare) {
+            operationDrag=control.argument;
+            game.operationAction(operationCode(OperationMove::Share,operationDrag*128+interface.operationShareAt(cursorX)));
+            return;
         }
         if(screen.panel==Panel::Tutorial && control.command==Command::TutorialTimeline) {
             sound(Sound::Seek);screen.tutorialScrubbing=true;
@@ -1402,6 +1593,12 @@ void scrollAtPointer(Session& s,double amount) {
             auto& offset=s.screen.storageScroll[index];
             offset=std::clamp(offset+direction,0,s.interface.storageMaxOffset(index));
         }
+    } else if(s.infoTableOpen()) {
+        const int lane=s.interface.infoLaneAt(s.cursorX,s.cursorY);
+        if(lane>=0) s.screen.infoScroll[lane]=std::clamp(s.screen.infoScroll[lane]+direction,0,s.interface.infoMaxOffset(lane));
+    } else if(s.screen.panel==Panel::People && s.screen.peopleTab==2 && s.game.trading()) {
+        const int lane=s.interface.tradeLaneAt(s.cursorX,s.cursorY);
+        if(lane>=0) s.screen.tradeScroll[lane]=std::clamp(s.screen.tradeScroll[lane]+direction,0,s.interface.tradeMaxOffset(lane));
     } else if(s.screen.panel==Panel::WorkForm) {
         if(s.screen.formTab==0) s.handle({{},Command::FormPage,direction});
     } else if(s.screen.panel!=Panel::None || ended(s.game)) {
@@ -1420,7 +1617,7 @@ void scroll(GLFWwindow* w,double,double y) {
 void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesystem::path& capture,Audio* audio,bool registrationOnly) {
     // Hover checks drive framebuffer coordinates directly. Native pointer events can arrive after a resize.
     if(window) glfwSetCursorPosCallback(window,nullptr);
-    s.usePrisonMap=false;
+    s.usePrisonMap=false;s.useOperationBoard=false;
     auto require=[](bool condition,const char* message) { if(!condition) throw std::runtime_error(message); };
     std::set<std::pair<int,int>> pointerChecks;
     auto clickable=[&](const Control& c) {
@@ -1494,6 +1691,46 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     };
     const auto originalSeed=s.fixedSeed;
     if(!registrationOnly) {
+      {
+        s.usePrisonMap=true;s.useOperationBoard=true;s.fixedSeed=15u;s.admissionLevel=0;s.newGame(8);draw();control(Command::Begin);
+        hover(Hotspot::Locker);control(Command::Locker,0);draw();control(Command::PlanBoard);sceneShot("operation-choose");
+        control(Command::OperationDo,operationCode(OperationMove::Choose,1));sceneShot("operation-scout");
+        control(Command::ClosePanel);draw();
+        const auto common=s.game.dailyPlan(0).common.open;
+        s.game.advance((common-480)*s.game.minuteSteps()-s.game.tick());
+        s.game.homeAction(HomeAction::Transfer,int(PublicPlace::Common));s.game.advance(215);draw();
+        const int target=s.game.mapSceneRoom();
+        for(int actor:s.game.scenePeople()) if(!Game::isWarden(actor)) {
+            s.game.developer(DevAction::Trust,actor,100);
+            s.game.encounter(encounterCode(EncounterAction::Invite,actor));
+        }
+        require(s.game.teamRoster().size()>1,"Operation audit could not recruit a teammate.");
+        hover(Hotspot::Door);control(Command::PrisonMap,mapCode(MapMove::Sneak));draw();
+        require(s.game.prisonMap().board.stage==OperationStage::Scout && s.game.operationKnows(target),"Scouting did not chart the room.");
+        control(Command::PrisonMap,mapCode(MapMove::Leave));draw();
+        hover(Hotspot::Locker);control(Command::Locker,0);draw();control(Command::PlanBoard);draw();
+        control(Command::OperationDo,operationCode(OperationMove::Target,target));draw();
+        control(Command::OperationDo,operationCode(OperationMove::Advance));sceneShot("operation-prepare");
+        control(Command::PlanTab,1);draw();
+        const auto team=s.game.teamRoster();
+        const auto first=*std::ranges::find_if(team,[](int id){return id!=eliSlot;});
+        control(Command::OperationDo,operationCode(OperationMove::Order,first*16+int(OperationTask::FindMask)));
+        sceneShot("operation-crew");
+        require(s.game.prisonMap().board.members[first].order.status==OrderState::Sent,"The crew order did not enter the queue.");
+        control(Command::PlanTab,0);draw();control(Command::OperationDo,operationCode(OperationMove::Advance));draw();
+        control(Command::OperationMember,teamSlot);draw();
+        const auto& controls=s.interface.controls();
+        const auto slider=std::ranges::find(controls,Command::OperationShare,&Control::command);
+        require(slider!=controls.end(),"The crew split slider was absent.");
+        const auto track=slider->box;
+        const float scale=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+        s.movePointer((track.x+track.w*.17f)*scale,(track.y+track.h*.5f)*scale);s.primaryPointer(true);
+        s.movePointer((track.x+track.w*.33f)*scale,s.cursorY);s.primaryPointer(false);sceneShot("operation-cuts");
+        require(s.game.prisonMap().board.shares[teamSlot]==33 && s.game.prisonMap().board.shares[eliSlot]==67,
+            "Dragging the cut slider did not produce an exact split.");
+        std::cout<<"Operation board smoke passed: new-plan cards, scouting target, preparation, crew report and percentage drag.\n";
+        s.useOperationBoard=false;
+      }
         s.usePrisonMap=true;s.fixedSeed=15u;s.admissionLevel=0;s.newGame(8);draw();control(Command::Begin);
         s.game.advance((s.game.dailyPlan(0).meals[0].open-480)*s.game.minuteSteps());
         hover(Hotspot::Door);control(Command::PrisonMap,mapCode(MapMove::Sneak));draw();
@@ -2106,60 +2343,182 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
         require(s.screen.panel==Panel::People && s.screen.inmate==id && s.screen.peopleTab==4,"Person menu did not open the conversation topics.");
         sceneShot("illustrated-conversation");
         s.game.developer(DevAction::Credits,0,10);
+        s.game.developer(DevAction::Trust,id,-100);draw();
+        require(!s.game.tradeWilling(id) && std::ranges::none_of(s.interface.controls(),[](const Control& c) {
+            return c.command==Command::PeopleTab && c.argument==2;
+        }),"An unwilling contact still showed a trade option.");
+        s.game.developer(DevAction::Trust,id,100);draw();
+        require(s.game.tradeWilling(id),"A willing contact lacked a trade option.");
         control(Command::PeopleTab,2);draw();
+        constexpr int stride=Game::exchangeEmpty+1;
+        auto findTradeRow=[&](int lane,int item) {
+            for(int offset=0;offset<=s.interface.tradeMaxOffset(lane);++offset) {
+                s.handle({{},Command::DealScroll,lane*4096+offset});draw();
+                for(const auto& c:s.interface.controls()) if(c.command==Command::DealRow && c.argument==lane*stride+item)
+                    return c.box;
+            }
+            throw std::runtime_error("Trade row unavailable: "+std::to_string(lane)+"/"+std::to_string(item));
+        };
+        auto clickRow=[&](int lane,int item) {
+            findTradeRow(lane,item);control(Command::DealRow,lane*stride+item);draw();
+        };
         const auto ownStock=s.game.exchangeOptions(id,true);
-        if(ownStock.size()>1) {
-            control(Command::DealCatalog,0);sceneShot("trade-item-picker");
-            require(s.screen.dealCatalog==0,"The left trade inventory did not open.");
-            control(Command::DealCatalog,-1);draw();
-            require(s.screen.dealCatalog<0,"Cancel did not close the trade inventory.");
-            control(Command::DealCatalog,0);draw();control(Command::DealOffer,ownStock[1]);draw();
-            require(s.screen.dealOffer==ownStock[1] && s.screen.dealCatalog<0,
-                "Selecting an item did not return to the trade slips.");
+        require(ownStock.size()>1,"No belongings to offer in the trade fixture.");
+        const auto item=ownStock[1];
+        const auto beforeDraft=s.game.digest();
+        clickRow(0,item);
+        require(s.screen.dealDraft.give[item]==1,"Clicking stock did not add it to the offer.");
+        const int amount=s.game.exchangeStock(id,item,true);
+        if(amount>1) {
+            const auto source=findTradeRow(0,item),target=findTradeRow(2,item);
+            const float sc=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+            s.movePointer((source.x+source.w*.5f)*sc,(source.y+source.h*.5f)*sc);
+            s.primaryPointer(true,true);
+            s.movePointer((target.x+target.w*.5f)*sc,(target.y+target.h*.5f)*sc);
+            s.primaryPointer(false);draw();
+            require(s.screen.dealDraft.give[item]==amount,"Dragging a stack to the table did not reserve it.");
         }
-        for(bool mine:{true,false}) {
-            const auto items=s.game.exchangeOptions(id,mine);
-            const auto chosen=std::ranges::find_if(items,[](int n){return n>=Game::exchangeClothes && n<Game::exchangeGear;});
-            if(chosen!=items.end()) {
-                for(auto it=items.begin()+2;it<=chosen;++it) {
-                    control(mine ? Command::DealOffer : Command::DealWant,*it);draw();
-                }
-                if(chosen==items.begin()+1) s.handle({{},mine ? Command::DealOffer : Command::DealWant,*chosen});
+        clickRow(2,item);
+        require(s.screen.dealDraft.give[item]==amount-1,"Clicking the table did not return an item.");
+        if(s.game.credits()>=5) {
+            control(Command::DealCash,0);draw();
+            require(s.screen.dealDraft.pay==5,"The credit shortcut did not add five credits.");
+            control(Command::DealCash,2);draw();
+            require(s.screen.dealDraft.pay==0,"The credit shortcut did not return five credits.");
+        }
+        if(s.screen.dealDraft.give[item]) {control(Command::DealClear);draw();}
+        require(s.screen.dealDraft.give[item]==0 && s.game.digest()==beforeDraft,"Drafting and clearing changed actual assets.");
+        Game::TradeBasket candidate;
+        bool counterFound=false,acceptedFound=false;
+        // Find a payable offer and, where possible, exercise the counteroffer path as well.
+        for(int give:s.game.exchangeOptions(id,true)) for(int want:s.game.exchangeOptions(id,false)) {
+            if(give==Game::exchangeEmpty || want==Game::exchangeEmpty || give==want) continue;
+            Game::TradeBasket terms;terms.give[give]=1;terms.want[want]=1;terms.charge=s.game.tradeMoney(id,false);
+            Game probe=s.game;const auto reply=probe.proposeTrade(id,terms);
+            if(reply.counter && probe.proposeTrade(id,*reply.counter).accepted) {
+                candidate=terms;counterFound=true;break;
             }
+            if(reply.accepted && !counterFound) {candidate=terms;acceptedFound=true;}
         }
-        control(Command::DealQuantity,s.screen.dealOffer*4+1);draw();
-        control(Command::DealQuantity,s.screen.dealWant*4+3);draw();
-        for(bool mine:{false,true}) {
-            const auto stock=s.game.exchangeOptions(id,mine);
-            auto selected=std::find(stock.begin(),stock.end(),mine ? s.screen.dealOffer : s.screen.dealWant);
-            for(size_t i=1;i<stock.size() && selected!=stock.end();++i) {
-                if(++selected==stock.end()) selected=stock.begin()+1;
-                control(mine ? Command::DealOffer : Command::DealWant,*selected);draw();
-                const int item=*selected;
-                if(item<Game::exchangeClothes && (mine ? !s.screen.dealDraft.want[item] : !s.game.personalStock(Goods(item)))) {
-                    control(Command::DealQuantity,item*4+(mine ? 1 : 3));draw();break;
-                }
-            }
+        require(counterFound || acceptedFound,"No payable trade in the seeded fixture.");
+        for(int k=0;k<Game::exchangeEmpty;++k) {
+            if(candidate.give[k]) clickRow(0,k);
+            if(candidate.want[k]) clickRow(1,k);
         }
-        control(Command::DealCash,2);sceneShot("exchange-slips");draw();
-        for(int n=0;n<10;++n) control(Command::DealCash,6);
+        if(candidate.charge) {
+            const auto cash=findTradeRow(1,Game::exchangeEmpty);
+            const float sc=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+            s.movePointer((cash.x+14)*sc,(cash.y+cash.h*.5f)*sc);
+            s.primaryPointer(true,true);s.primaryPointer(false);draw();
+        }
+        require(s.screen.dealDraft.encode()==candidate.encode(),"The proposed table did not match the selected goods and credits.");
+        expectPopupPause(Panel::People,"The trade table did not hold the clock.");
+        sceneShot("trade-table");
         const auto beforeTrade=s.game.digest();
-        control(Command::DealSubmit);sceneShot("counteroffer");
-        require(s.screen.dealCounter.has_value() && s.game.digest()==beforeTrade,"A counteroffer settled before player approval.");
-        control(Command::DealDecline);draw();
-        require(!s.screen.dealCounter && s.screen.dealDraft.charge==50 && s.game.digest()==beforeTrade,"Declining a counteroffer lost the original terms.");
-        control(Command::DealSubmit);draw();control(Command::DealSubmit);draw();
-        require(!s.screen.dealCounter && s.game.digest()!=beforeTrade,"Accepting the revised trade failed.");
+        control(Command::DealSubmit);draw();
+        if(counterFound) {
+            sceneShot("trade-counteroffer");
+            require(s.screen.dealCounter.has_value() && s.game.digest()==beforeTrade,"A counteroffer settled before player approval.");
+            control(Command::DealDecline);draw();
+            require(!s.screen.dealCounter && s.screen.dealDraft.encode()==candidate.encode() && s.game.digest()==beforeTrade,"Declining a counteroffer lost the original terms.");
+            control(Command::DealSubmit);draw();control(Command::DealSubmit);draw();
+        }
+        require(!s.screen.dealCounter && s.game.digest()!=beforeTrade,"Accepting the agreed trade failed.");
         control(Command::PeopleTab,4);draw();control(Command::PeopleTab,5);draw();
         control(Command::Encounter,encounterCode(EncounterAction::AskPlan,id));sceneShot("crew-conversation");
         control(Command::PeopleTab,4);draw();control(Command::Encounter,encounterCode(EncounterAction::Fight,id));sceneShot("encounter-round");
         control(Command::Encounter,encounterCode(EncounterAction::Round,3));draw();
         hover(Hotspot::Person,id);control(Command::PersonMenu,id);draw();
         control(Command::PeopleTab,1);draw();
-        control(Command::ChooseTopic,1);draw();
-        control(Command::MapDistrict,1);draw();
-        control(Command::FieldDo,fieldCode(FieldAction::Sketch,id,1));draw();
-        control(Command::FieldDo,fieldCode(FieldAction::Sketch,id,4));draw();
+        if(s.screen.infoMode==1) {control(Command::InfoMode,0);draw();}
+        control(Command::InfoPick,2);draw();
+        const auto draftBefore=s.game.digest();
+        const auto firstInfoItem=std::find_if(s.interface.controls().begin(),s.interface.controls().end(),[](const auto& c) {
+            return c.command==Command::InfoRow && c.argument<infoCurrency;});
+        if(firstInfoItem!=s.interface.controls().end()) {
+            const int first=firstInfoItem->argument;
+            const auto source=firstInfoItem->box;
+            control(Command::InfoRow,first);draw();
+            require(s.screen.infoItem==first,"Clicking an item did not put it on the information table.");
+            const auto target=std::ranges::find_if(s.interface.controls(),[&](const auto& c) {
+                return c.command==Command::InfoRow && c.argument==infoRowStride+first;
+            });
+            require(target!=s.interface.controls().end(),"The offer could not be removed.");
+            const auto box=target->box;
+            const float sc=std::min({1.30f,renderer.width()/1100.f,renderer.height()/790.f});
+            s.movePointer((box.x+box.w*.5f)*sc,(box.y+box.h*.5f)*sc);s.primaryPointer(true);
+            s.movePointer((source.x+source.w*.5f)*sc,(source.y+source.h*.5f)*sc);s.primaryPointer(false);draw();
+            require(s.screen.infoItem<0,"Dragging payment back didn't remove the item.");
+            control(Command::InfoRow,first);draw();
+            sceneShot("information-item-offer");
+            control(Command::InfoClear);draw();
+            require(s.screen.infoItem<0,"Clear payment left an item on the information table.");
+        }
+        if(s.game.credits()>=5) {
+            control(Command::InfoCash,5);draw();
+            require(s.screen.infoCredits==5,"Adding credits to the information table failed.");
+            control(Command::InfoCash,-5);draw();
+            require(s.screen.infoCredits==0,"Removing credits from the information table failed.");
+            control(Command::InfoCash,5);draw();
+        }
+        require(s.game.digest()==draftBefore,"Editing the information offer changed actual resources.");
+        sceneShot("information-exchange");
+        s.game.advance(25);draw();
+        const auto beforeInfo=s.game.input().size();
+        control(Command::InfoSend);draw();
+        require(s.screen.infoFinished && !s.screen.infoReply.empty() && s.game.input().size()>beforeInfo,
+            "The information request failed to submit or show a response.");
+        sceneShot("information-reply");
+        // Exercise the question table using an actual question posed by the resident.
+        const auto completedInfo=s.game;
+        std::optional<Game> questionFixture;
+        int questionActor=-1;
+        for(unsigned seed=1;seed<=40 && !questionFixture;++seed) {
+            Game sample(s.writing,seed,8,false,true,true,true,0,true,true,true,true,true,true,true);
+            sample.begin();sample.encounter(encounterCode(EncounterAction::Enable));sample.planAction(planCode(PlanAction::Enable));
+            sample.fieldAction(fieldCode(FieldAction::Enable));sample.exchangeDeal(-1);sample.exchangeDeal(-2);
+            const auto hours=sample.dailyPlan(0).common;
+            if(!hours || hours.open<480) continue;
+            sample.advance((hours.open-480)*sample.minuteSteps());sample.homeAction(HomeAction::Transfer,int(PublicPlace::Common));sample.advance(245);
+            if(sample.publicPlace()!=PublicPlace::Common) continue;
+            for(int resident:sample.scenePeople()) {
+                if(sample.isWarden(resident)) continue;
+                auto trial=sample;
+                trial.developer(DevAction::Trust,resident,100);
+                for(int attempt=0;attempt<28;++attempt) {
+                    const auto present=trial.scenePeople();
+                    if(trial.question().actor>=0 && std::ranges::find(present,trial.question().actor)!=present.end()) {
+                        questionFixture=trial;questionActor=trial.question().actor;break;
+                    }
+                    trial.interact(CommunityAction::Talk,resident);trial.advance(24);
+                }
+                if(questionFixture) break;
+            }
+        }
+        require(questionFixture.has_value(),"No reachable incoming question fixture.");
+        s.game=*questionFixture;s.screen.inmate=questionActor;
+        control(Command::PeopleTab,4);draw();control(Command::PeopleTab,1);draw();
+        require(s.screen.infoMode==1,"A pending question didn't open the answer table.");
+        control(Command::EditEstimate);s.digit('1');s.digit('2');draw();
+        require(s.screen.estimateText=="12","The answer field didn't take typed digits.");
+        const auto reward=std::find_if(s.interface.controls().begin(),s.interface.controls().end(),[](const auto& c) {
+            return c.command==Command::InfoRow && c.argument<infoCurrency;});
+        if(reward!=s.interface.controls().end()) {
+            const int requested=reward->argument;control(Command::InfoRow,requested);draw();
+            require(s.screen.infoItem==requested,"The requested inventory item wasn't added to the answer.");
+            sceneShot("information-answer");
+            control(Command::InfoClear);draw();
+        } else sceneShot("information-answer");
+        const auto beforeAnswer=s.game.input().size();
+        control(Command::InfoSend);draw();
+        require(s.game.input().size()>beforeAnswer && s.game.question().actor<0 && s.screen.infoFinished,
+            "A typed free answer didn't resolve the pending question.");
+        s.game=*questionFixture;control(Command::PeopleTab,4);draw();control(Command::PeopleTab,1);draw();
+        control(Command::InfoPass);draw();
+        require(s.game.question().actor<0 && s.screen.infoFinished,"Declining the pending question failed.");
+        s.game=completedInfo;s.screen.inmate=id;
+        control(Command::PeopleTab,4);draw();control(Command::PeopleTab,1);draw();
+        if(s.screen.infoMode==1) {control(Command::InfoMode,0);draw();}
         expectPopupPause(Panel::People,"Choosing a conversation topic did not hold the clock.");
         sceneShot("conversation-paused");
         const auto conversationClosedAt=s.game.tick();
@@ -2342,6 +2701,7 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
     control(Command::Contact,int(CommunityAction::Talk)*8);draw();
     control(Command::PeopleTab,1);sceneShot("contact-information");
     s.game.advance(25);control(Command::Contact,int(CommunityAction::AskInfo)*8);draw();
+    s.game.developer(DevAction::Trust,visitor,100);draw();
     control(Command::PeopleTab,2);sceneShot("contact-trade");
     s.game.advance(25);s.game.developer(DevAction::Trust,visitor,100);
     control(Command::PeopleTab,3);draw();
@@ -2930,7 +3290,7 @@ int main(int argc,char** argv) try {
         glfwSetWindowFocusCallback(w,[](GLFWwindow* win,int focused) {
             if(focused) return;
             auto& s=*static_cast<Session*>(glfwGetWindowUserPointer(win));
-            s.drag=false;s.screen.draggedStorage=-1;s.primaryPointer(false);s.clearGalleryKeys();
+            s.drag=false;s.screen.draggedStorage=-1;s.screen.draggedDeal=-1;s.primaryPointer(false);s.clearGalleryKeys();
         });
         glfwSetScrollCallback(w,scroll);
     }

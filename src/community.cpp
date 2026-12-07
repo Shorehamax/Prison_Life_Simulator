@@ -463,7 +463,8 @@ std::string Game::communityBarrier(C action,int actor,int argument) const {
     const auto& cs=communityState_;
     const bool freshInvitation=atlas_.enabled && action==C::Invite &&
         (atlas_.lastInvited!=actor || tick_>=atlas_.invitedAt+120);
-    if(tick_<cs.lastExchange && !freshInvitation && action!=C::Accept && action!=C::Decline && action!=C::DeclineQuestion)
+    const bool pendingAnswer=action==C::Answer && cs.question.actor==actor;
+    if(tick_<cs.lastExchange && !freshInvitation && !pendingAnswer && action!=C::Accept && action!=C::Decline && action!=C::DeclineQuestion)
         return "Give them a moment to respond.";
     if(argument<0 || argument>=commandBase) return "The offer is out of range.";
     switch(action) {

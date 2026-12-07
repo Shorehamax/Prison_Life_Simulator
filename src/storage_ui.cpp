@@ -18,7 +18,7 @@ std::string kg(int grams) {
 }
 
 void Interface::storageIcon(Rect box,int id) {
-    constexpr std::array groups{1,0,6,4,2,5,7,8,3};
+    constexpr std::array groups{1,0,6,4,2,5,7,8,3,5};
     if(id<0) {inventoryIcon(box,8,8);return;}
     const auto kind=storageKind(id);
     const int item=storageItem(id);
@@ -109,7 +109,7 @@ void Interface::storagePanel(const Game& game,const Screen& ui,Rect room) {
         const auto hint=wrap(game.storageHint(inspected),11,wid-60);
         for(int i=0;i<std::min(2,int(hint.size()));++i) label(x+47,detail.y+31+i*12,hint[i],11,ink);
     } else label(x+12,detail.y+28,"Hover over an item to see its description.",12,ink);
-    const bool outing=game.fieldPackingAvailable(eliSlot) && !game.shopping() && !game.plan().live;
+    const bool outing=!game.prisonMap().board.enabled && game.fieldPackingAvailable(eliSlot) && !game.shopping() && !game.plan().live;
     if(team && !game.field().ledgerOpen && game.field().visitDay!=game.calendarDay())
         button({x,foot,160,27},"Open transfer ledger",Command::FieldDo,fieldCode(FieldAction::Ledger,eliSlot,1),false,true);
     if(selectedId>=0 && game.storedCount(selectedSite,selectedId)>0) {

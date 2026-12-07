@@ -2713,7 +2713,7 @@ void Scene::compose(Frame& frame,const Game& game,const Camera& camera,float alp
             if(showers) mark({1.28f,1.64f,-2.10f},Hotspot::Shower,"Shower stall");
             if(onShift && game.atWork())
                 mark(v.resident+Vec{.14f,1.15f,.32f},Hotspot::Workbench,"Work station");
-            if(mapped && (mapped->stock>0 || mapped->kind==MapRoom::Utility) && mapped->kind!=MapRoom::Cell) {
+            if(mapped && (mapped->stock>0 || mapped->kind==MapRoom::Utility) && (mapped->kind!=MapRoom::Cell || atlas.board.enabled)) {
                 const Vec box{2.06f,.37f,.95f+mapped->fittings*.11f};
                 m.bevelBox(box,{.72f,.71f,.53f},.025f,endGrain);
                 for(int i=0;i<std::min(mapped->stock,3);++i)

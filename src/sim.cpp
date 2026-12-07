@@ -1115,7 +1115,7 @@ void Game::step() {
     ++tick_;
     if(enterprise_) updateEnterprise();
     if(communal_) updatePrison();
-    if(atlas_.enabled) tickPrisonMap();
+    if(atlas_.enabled) {tickOperationBoard();tickPrisonMap();}
     if(operations_ && service_.destination>=0) updateTravel();
     if(refinedServices() && !atlas_.outside) updateWorkCall();
     if(registrationRounds() && !atlas_.outside) updateRegistrationRound();
@@ -1151,6 +1151,8 @@ void Game::step() {
     if(phase_==Phase::Playing && tick_>=sentenceSteps()) { escapeRoute_=-1; finish(Phase::Released); }
 }
 void Game::finish(Phase result) {
+    if(atlas_.board.enabled && atlas_.board.stage==OperationStage::Active && result!=Phase::Escaped)
+        settleOperationBoard(false,result==Phase::Dead);
     if((result==Phase::Dead || result==Phase::Executed) && (atlas_.outside || atlas_.room>=0))
         mapFeed(FeedAction::Dead);
     if(plan_.live) {if(field_.enabled && result!=Phase::Escaped) observeField();settleCrew(result==Phase::Escaped);plan_.live=false;}
@@ -1596,7 +1598,7 @@ void Game::save(const std::filesystem::path& path) const {
     const auto staging=std::filesystem::path(path).concat(".tmp");
     std::ofstream file(staging,std::ios::binary|std::ios::trunc);
     if(!file) throw std::runtime_error("Could not open the save file for writing.");
-    file<<(atlas_.scheduledClinic ? "WINDOW-DIARY 27\n" : atlas_.enabled ? "WINDOW-DIARY 26\n" : operations_ ? "WINDOW-DIARY 25\n" : community_ ? "WINDOW-DIARY 11\n" : communal_ ? "WINDOW-DIARY 10\n" :
+    file<<(tradeTable_ ? "WINDOW-DIARY 29\n" : atlas_.board.enabled ? "WINDOW-DIARY 28\n" : atlas_.scheduledClinic ? "WINDOW-DIARY 27\n" : atlas_.enabled ? "WINDOW-DIARY 26\n" : operations_ ? "WINDOW-DIARY 25\n" : community_ ? "WINDOW-DIARY 11\n" : communal_ ? "WINDOW-DIARY 10\n" :
         enterprise_ ? "WINDOW-DIARY 9\n" : balanced_ ? "WINDOW-DIARY 8\n" : renovations_ ? "WINDOW-DIARY 7\n" : "WINDOW-DIARY 6\n");
     file<<classic_<<' '<<packed_<<' '<<(community_ ? initialDeathSentence_ : deathSentence_)<<' '
         <<expanded_<<' '<<choreography_<<' '<<progressive_<<' '<<initialLevel_;
@@ -1621,7 +1623,7 @@ SaveInfo Game::inspectSave(const std::filesystem::path& path) {
        versionText.find_first_not_of("0123456789")!=std::string::npos)
         throw std::runtime_error("Unknown save version");
     const int version=std::stoi(versionText);
-    if(version<1 || version>27) throw std::runtime_error("Unknown save version");
+    if(version<1 || version>29) throw std::runtime_error("Unknown save version");
     bool classic=version==1;
     if(version>=2) {
         std::string options;
@@ -1646,7 +1648,9 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
     std::getline(file,signature);
     unsigned seed{}; int days{}, phase{};
     Tick tick{}; std::size_t count{};
-    const bool version27=signature=="WINDOW-DIARY 27";
+    const bool version29=signature=="WINDOW-DIARY 29";
+    const bool version28=version29 || signature=="WINDOW-DIARY 28";
+    const bool version27=version28 || signature=="WINDOW-DIARY 27";
     const bool version26=version27 || signature=="WINDOW-DIARY 26";
     const bool version25=version26 || signature=="WINDOW-DIARY 25";
     const bool version24=version25 || signature=="WINDOW-DIARY 24";
@@ -1695,7 +1699,7 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
         if(!(file>>at>>id) || at<last || at>tick) throw std::runtime_error("The save has an invalid action time.");
         const auto a=std::find_if(actions.begin(),actions.end(),[&](const auto& item){return item.id==id;});
         int command=0, argument=0;
-        if(extended && (!(file>>command>>argument) || command<0 || command>(version26 ? 39 : version25 ? 38 : version21 ? 37 : version20 ? 36 : version19 ? 35 : version18 ? 34 : version17 ? 33 : version16 ? 32 : version15 ? 31 : version14 ? 29 : version12 ? 23 : version11 ? 21 : version10 ? 19 : version9 ? 14 : version7 ? 8 : version6 ? 7 : 6))) throw std::runtime_error("Invalid saved command.");
+        if(extended && (!(file>>command>>argument) || command<0 || command>(version28 ? 40 : version26 ? 39 : version25 ? 38 : version21 ? 37 : version20 ? 36 : version19 ? 35 : version18 ? 34 : version17 ? 33 : version16 ? 32 : version15 ? 31 : version14 ? 29 : version12 ? 23 : version11 ? 21 : version10 ? 19 : version9 ? 14 : version7 ? 8 : version6 ? 7 : 6))) throw std::runtime_error("Invalid saved command.");
         if(!command && a==actions.end()) throw std::runtime_error("The save has an unknown action.");
         game.advance(at-last);
         if(game.phase()!=Phase::Playing) throw std::runtime_error("The save has actions after its ending.");
@@ -1744,6 +1748,7 @@ Game Game::load(std::shared_ptr<const Writing> writing,const std::filesystem::pa
         else if(command==37 && (argument!=-2 || version23)) game.socialAction(argument);
         else if(command==38) game.storageAction(argument);
         else if(command==39) game.mapAction(argument);
+        else if(command==40) game.operationAction(argument);
         else if(command!=0) throw std::runtime_error("Invalid saved command argument.");
         else game.request(static_cast<A>(a-actions.begin()));
         if(game.input().size()!=i+1) throw std::runtime_error("A saved command was invalid at this point in the sentence.");
@@ -1806,6 +1811,25 @@ std::uint64_t Game::digest() const {
             }
         }
     }
+    if(atlas_.board.enabled) {
+        const auto& op=atlas_.board;
+        add(28);add(op.loot);add(op.loud);add(op.workCover);add(op.cameraOverride);add(op.leftWorkCover);add(int(op.stage));
+        add(op.target);add(op.eliSneakDay);add(op.peek);add(op.cctvUntil);add(op.lockdownUntil);add(op.whistleUntil);add(op.leaderRevisits);
+        for(int i:op.required) add(i);
+        for(int i:op.shares) add(i);
+        for(int i:op.cellKit) add(i);
+        for(const auto& member:op.members) {
+            add(member.generation);add(member.sneakDay);add(member.frustration);add(member.attending);add(member.bonus);add(member.heardCall);add(member.sharesKnowledge);
+            const auto& order=member.order;
+            add(int(order.status));add(order.task);add(order.target);add(order.serial);add(order.contactAt);add(order.finishAt);
+            for(const auto& item:member.locker) {add(item.id);add(item.condition);}
+            for(int room:member.routes) add(room);
+        }
+        for(const auto& item:op.heldGoods) {add(item.id);add(item.condition);}
+        for(const auto& shipment:op.shipments) {
+            add(shipment.recipient);add(shipment.generation);add(shipment.item.id);add(shipment.item.condition);add(shipment.due);
+        }
+    }
     if(field_.clock.enabled) {
         const auto& d=field_.clock;add(22);add(d.offence);add(d.reported);add(d.direction);add(d.previous);add(d.renovatedDay);add(d.strikeAt);add(d.opponentAt);
         for(int n:d.edition) add(n);
@@ -1847,6 +1871,7 @@ std::uint64_t Game::digest() const {
         for(auto c:s.bid.encode()) add(c);
         for(const auto& m:s.memory) {add(m.generation);add(m.pressure);add(m.visits);add(m.quietUntil);add(m.lastReward);for(int day:m.topicDay) add(day);}
     }
+    if(tradeTable_) add(29);
     if(trading_) {
         add(trading_);
         auto condition=[&](const FindCondition& stock) {

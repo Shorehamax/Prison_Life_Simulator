@@ -113,7 +113,9 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
             if(g.mayTake(pin.item)) add("Risk taking it",Command::TheftStart,pin.item,"Prison property");
             break;
         case H::MapStock:
-            add("Take some stock",Command::PrisonMap,mapCode(MapMove::Collect,65535),"The missing goods may be noticed");
+            if(!g.prisonMap().board.enabled || (g.prisonMap().board.stage==OperationStage::Active &&
+               g.prisonMap().board.loot && g.prisonMap().room==g.prisonMap().board.target))
+                add("Take stock for the operation",Command::PrisonMap,mapCode(MapMove::Collect,65535),"The missing goods may be noticed");
             if(g.prisonMap().room>=0 && g.prisonMap().rooms[g.prisonMap().room].kind==MapRoom::Utility && g.prisonMap().operation==0)
                 add("Work on the underground route",Command::PrisonMap,mapCode(MapMove::Diversion,1),"Requires a heavy tool");
             break;
@@ -130,10 +132,20 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
             }
             if(place!=PublicPlace::Infirmary) home("Ask for an emergency doctor",HomeAction::FieldCall);
             if(g.prisonMap().enabled) {
-                auto reason=g.mapEntryBarrier();
-                const bool ready=reason.empty();
-                add("Sneak into the corridors",ready ? Command::PrisonMap : Command::None,mapCode(MapMove::Sneak),
-                    ready ? "Unescorted / Against the rules" : std::move(reason));
+                const auto& map=g.prisonMap();
+                const auto& op=map.board;
+                if(op.enabled && op.stage==OperationStage::Ready && op.workCover && g.atWork() &&
+                    g.mapSceneRoom()==op.target)
+                    add("Start operation under work cover",Command::PrisonMap,mapCode(MapMove::Launch));
+                else if(op.enabled && map.room>=0 && op.stage==OperationStage::Active && op.workCover && map.objective)
+                    add("Divide the haul and finish",Command::PrisonMap,mapCode(MapMove::Leave));
+                else if(!op.enabled || map.room>=0 || op.stage==OperationStage::Scout) {
+                    auto reason=g.mapEntryBarrier();
+                    const bool ready=reason.empty() || (op.enabled && map.room>=0);
+                    add(map.room>=0 ? "Back to the corridor" : op.enabled ? "Go scouting" : "Sneak into the corridors",
+                        ready ? Command::PrisonMap : Command::None,mapCode(MapMove::Sneak),
+                        ready ? "Unescorted / Against the rules" : std::move(reason));
+                }
             }
             if(!g.atWork() && !g.confined()) for(const auto& [destination,name]:destinations) {
                 if(destination==(g.shopping() ? PublicPlace::Shop : place)) continue;
@@ -158,7 +170,7 @@ std::vector<Choice> choices(const Game& g,const Screen& ui,const Frame::Interact
             if(g.storageEnabled()) add("Inventory",Command::Inventory,int(StorageSite::Cell));
             else if(g.fieldPackingAvailable(eliSlot)) add("Expedition inventory",Command::GalleryInventory,eliSlot);
             if(g.field().enabled) {
-                if(g.prisonMap().enabled && g.mapEntryBarrier().empty())
+                if(g.prisonMap().enabled && (!g.prisonMap().board.enabled || g.prisonMap().board.stage==OperationStage::Scout) && g.mapEntryBarrier().empty())
                     add("Explore the prison",Command::PrisonMap,mapCode(MapMove::Sneak));
                 else if(!g.prisonMap().enabled && g.surveyBarrier().empty()) {
                     add("Explore the grounds",Command::FieldDo,fieldCode(FieldAction::Survey));
