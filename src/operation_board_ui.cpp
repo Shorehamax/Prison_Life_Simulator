@@ -20,6 +20,48 @@ void Interface::operationBoard(const Game& g,const Screen& ui,Rect b) {
     const bool lead=g.plan().leader<0;
     const int tab=supplies ? 2 : ui.planTab;
     const float x=b.x+23,w=b.w-46,top=b.y+76,gap=8,half=(w-gap)/2;
+    const auto blocked=g.operationBoardAccessReason();
+    // A locked board is explanatory only: no actionable hitboxes or keyboard focus.
+    if(!blocked.empty()) {
+        const Ink disabledText=shade(0x74796e),disabledFill=shade(0xd2d2c5);
+        const auto disabled=[&](Rect area,std::string_view text) {
+            round(area,6,shade(0xb5b7aa));
+            round({area.x+1,area.y+1,area.w-2,area.h-2},5,disabledFill);
+            const float size=std::min(13.f,13.f*(area.w-10)/std::max(1.f,measure(text,13,1)));
+            label(area.x+(area.w-measure(text,size,1))*.5f,area.y+area.h*.5f+size*.34f,text,size,disabledText,1);
+        };
+        if(!supplies) {
+            constexpr std::array tabs{"Plan","Crew","Supplies","Explored map","People notes"};
+            const float cell=(w-20)/tabs.size();
+            for(int i=0;i<int(tabs.size());++i)
+                disabled({x+i*(cell+5),top,cell,29},tabs[i]);
+        }
+        const float row=top+(supplies ? 0 : 46);
+        const Rect banner{x,row,w,112};
+        illustratedCard(banner,shade(0xe7dac0),9);
+        // Restrained lock icon, matching the existing paper and ink styling.
+        const float ix=x+16,iy=row+15;
+        round({ix+2,iy,22,22},9,shade(0x626854));
+        round({ix+6,iy+5,14,16},6,shade(0xe7dac0));
+        round({ix,iy+13,26,22},4,shade(0x626854));
+        point(ix+13,iy+23,2.5f,shade(0xf4ecd5));rect({ix+12,iy+24,2,5},shade(0xf4ecd5));
+        label(x+54,row+28,"Planning unavailable",21,ink,2);
+        const auto reason=wrap(blocked,13,w-69);
+        float textY=row+48;
+        for(int n=0;n<std::min<int>(3,reason.size());++n) {label(x+54,textY,reason[n],13,ink);textY+=16;}
+        if(g.confined()) label(x+54,row+98,"Close this panel to let the clock continue.",12,muted,1);
+        if(!supplies && op.stage==OpStage::Empty) {
+            const float cardY=row+127;
+            for(int i=0;i<2;++i) {
+                const float left=x+i*(half+gap);
+                illustratedCard({left,cardY,half,100},shade(0xe0dfd0),8);
+                label(left+14,cardY+30,i ? "Looting" : "Jailbreak",20,disabledText,2);
+                label(left+14,cardY+48,"Unavailable",12,disabledText);
+                disabled({left+14,cardY+61,half-28,29},i ? "Plan looting" : "Plan a jailbreak");
+            }
+        }
+        return;
+    }
     const auto ctl=[&](Rect r,std::string_view name,Move cmd,int arg=0,bool strong=false) {
         if(lead) button(r,name,Command::OperationDo,operationCode(cmd,arg),false,true,strong);
     };

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(WindowDiary VERSION 0.28.1 LANGUAGES CXX)
+project(WindowDiary VERSION 0.28.2 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(WD_GRAPHICS "Build the native Vulkan desktop game" ON)
 

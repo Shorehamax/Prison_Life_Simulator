@@ -18,6 +18,9 @@
 #include <thread>
 
 namespace wd {
+struct UiVerification {
+    static void holdInBooth(Game& game,Tick minutes) {game.isolationUntil_=game.tick_+minutes*game.minuteSteps();}
+};
 namespace {
 using namespace std::chrono;
 struct Options {
@@ -799,7 +802,8 @@ struct Session {
                 if(game.shopping()) {screen.shopPage=0;open(Panel::ShopCounter);}
                 break;
             case Command::PlanBoard:
-                if(screen.panel==Panel::Locker && screen.lockerTab!=4 && game.publicPlace()==PublicPlace::Cell && !game.confined() && !game.atWork()) {
+                if(screen.panel==Panel::Locker && screen.lockerTab!=4 && game.publicPlace()==PublicPlace::Cell && !game.confined() && !game.atWork() &&
+                    (!game.prisonMap().board.enabled || game.operationBoardAccessReason().empty())) {
                     screen.planTab=0;screen.planPerson=0;open(Panel::PlanBoard);
                 }
                 break;
@@ -1694,6 +1698,23 @@ void smoke(Session& s,Renderer& renderer,GLFWwindow* window,const std::filesyste
       {
         s.usePrisonMap=true;s.useOperationBoard=true;s.fixedSeed=15u;s.admissionLevel=0;s.newGame(8);draw();control(Command::Begin);
         hover(Hotspot::Locker);control(Command::Locker,0);draw();control(Command::PlanBoard);sceneShot("operation-choose");
+        // The board is also reachable through a stale panel or legacy shortcut. Confirm
+        // that confinement locks it without leaving live hit targets or trapping the clock.
+        const auto beforeBooth=s.game;
+        UiVerification::holdInBooth(s.game,45);
+        sceneShot("operation-board-locked");
+        require(s.game.confined() && s.game.operationBoardAccessReason().find("holding booth")!=std::string::npos &&
+            std::ranges::none_of(s.interface.controls(),[](const Control& c) {
+                return c.command==Command::OperationDo || c.command==Command::OperationShare || c.command==Command::PlanTab;
+            }),"The holding booth left planning controls enabled.");
+        control(Command::ClosePanel);draw();
+        require(s.screen.panel==Panel::None,"The locked board could not be closed.");
+        s.screen.panel=Panel::Locker;s.screen.lockerTab=0;
+        sceneShot("operation-locker-locked");
+        require(std::ranges::none_of(s.interface.controls(),[](const Control& c) {return c.command==Command::PlanBoard;}),
+            "The holding-booth locker showed a live planning shortcut.");
+        s.game=beforeBooth;s.screen.panel=Panel::PlanBoard;draw();
+        require(s.game.operationBoardAccessReason().empty(),"The board stayed locked in an ordinary cell.");
         control(Command::OperationDo,operationCode(OperationMove::Choose,1));sceneShot("operation-scout");
         control(Command::ClosePanel);draw();
         const auto common=s.game.dailyPlan(0).common.open;

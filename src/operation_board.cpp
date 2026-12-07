@@ -132,6 +132,17 @@ void Game::rememberOperationRoute(int actor,int room) {
         floor.chart[(r.door.y/mapChartScale)*columns+r.door.x/mapChartScale]=1;
     }
 }
+std::string Game::operationBoardAccessReason() const {
+    if(phase_!=Phase::Playing || !atlas_.board.enabled) return "The operation board is unavailable.";
+    if(confined()) return "Eli is in the holding booth until "+timestamp(confinementEnd(),minuteSteps())+
+        ". Planning is locked during disciplinary confinement.";
+    if(atWork()) return "The operation board is unavailable during work.";
+    if(atlas_.outside || atlas_.room>=0 || plan_.live || encounters_.duel>=0 ||
+       atlas_.board.stage==OpStage::Active || (publicPlace()!=PublicPlace::Cell && publicPlace()!=PublicPlace::Common))
+        return "Use the operation board in the cell or common room.";
+    return {};
+}
+
 std::string Game::operationAction(int code) {
     auto& op=atlas_.board;
     if(code<0 || code/operationStride>=int(Move::Count) || phase_!=Phase::Playing) return {};
@@ -147,9 +158,7 @@ std::string Game::operationAction(int code) {
         }
         return {};
     }
-    if(!op.enabled || atlas_.outside || atlas_.room>=0 || plan_.live || confined() || encounters_.duel>=0 ||
-       op.stage==OpStage::Active || atWork() || (publicPlace()!=PublicPlace::Cell && publicPlace()!=PublicPlace::Common))
-        return "Use the operation board in the cell or common room.";
+    if(const auto reason=operationBoardAccessReason();!reason.empty()) return reason;
     if(plan_.leader>=0) return "The crew leader controls these orders.";
     const auto crew=teamRoster();
     const auto resident=[&](int id){return id>=0 && id<inmateCount && std::ranges::find(crew,id)!=crew.end();};

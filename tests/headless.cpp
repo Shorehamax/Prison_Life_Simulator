@@ -12,6 +12,7 @@
 
 namespace wd {
 struct Verification {
+    static void holdInBooth(Game& g,Tick minutes) {g.isolationUntil_=g.tick_+minutes*g.minuteSteps();}
     static void mapAt(Game& g,int room) {g.mapSetPosition(room);g.atlas_.safeUntil=g.tick_+100;}
     static int mapFindAt(Game& g) {
         auto& map=g.atlas_;
@@ -2961,6 +2962,20 @@ void operationBoardCoverage(const std::shared_ptr<Writing>& writing,const std::f
     round.fieldAction(fieldCode(FieldAction::Enable));round.storageAction(storageCommand(StorageAction::Enable));
     round.mapAction(mapCode(MapMove::EnableRevised));run(round,Move::Enable);
     const auto& map=round.prisonMap();const auto& board=map.board;
+    {
+        Game booth=round;
+        Verification::holdInBooth(booth,45);
+        const auto locked=booth.digest();
+        const auto reason=booth.operationBoardAccessReason();
+        expect(reason.find("holding booth")!=std::string::npos && reason.find(timestamp(booth.confinementEnd(),booth.minuteSteps()))!=std::string::npos,
+            "The board omitted the confinement explanation or remaining duration.");
+        expect(run(booth,Move::Choose,0)==reason && booth.digest()==locked &&
+            booth.prisonMap().board.stage==OperationStage::Empty,"A confined player could mutate the operation board.");
+        booth.advance(booth.confinementEnd()-booth.tick());
+        expect(!booth.confined() && booth.operationBoardAccessReason().empty(),
+            "Planning remained locked after the confinement expired.");
+        std::cout<<"PASS  Operation board confinement lock, matching explanation and release.\n";
+    }
     round.advance((round.dailyPlan(0).meals[0].open-480)*round.minuteSteps());
     round.mapAction(mapCode(MapMove::Sneak));
     expect(!map.outside,"Eli slipped out without an operation.");

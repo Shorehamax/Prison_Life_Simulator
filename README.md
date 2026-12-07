@@ -1,6 +1,6 @@
 # <img src="docs/art/window-diary-logo.svg" alt="" width="46" height="46" align="center"> Window Diary
 
-Window Diary 0.28.1 is an offline, single-player C++20 game about Eli Mercer's time in custody. At admission, type a sentence of **1 to 9,999 game days**, pack from the items available at the current access level, and choose **Begin Sentence**. A standard sentence can end in victory by release or escape. Switch on **Death sentence** to make escape the only victory. Illness, sustained neglect and an escape attempt can end in death.
+Window Diary 0.28.2 is an offline, single-player C++20 game about Eli Mercer's time in custody. At admission, type a sentence of **1 to 9,999 game days**, pack from the items available at the current access level, and choose **Begin Sentence**. A standard sentence can end in victory by release or escape. Switch on **Death sentence** to make escape the only victory. Illness, sustained neglect and an escape attempt can end in death.
 
 <p align="center">
   <img src="docs/art/window-diary-poster.png" alt="Window Diary poster showing Eli writing beside a sunlit barred window" width="760">
@@ -193,6 +193,8 @@ The original synthesized music changes with the location, time, work, and arcade
 The orientation TV has its own instrumental score, spoken English narration, and scene sounds. Pausing holds the soundtrack, seeking follows the tape position, and fast-forward and rewind play distinct reel sounds. **Voices and effects** controls narration, button clicks, movement, combat and activity sounds. **Background music** controls the score, including the tutorial theme. The bundled narration runs offline. To regenerate it with eSpeak NG, run `python3 tools/bake_orientation.py` from the source directory.
 
 ### People, equipment and training
+
+During disciplinary confinement, the operation board is locked and displays the release time. Close the panel to let the clock continue.
 
 Choose **Start a conversation** on a person's dot. Follow their replies into information, an exchange, a private meeting, or a group escape proposal. Ask what they can contribute, show your preparation, and invite them. Residents and officers can occasionally approach Eli with a trade when they need something they lack. A public visit can pass without an offer. Courage, sentence, and the relationship with Eli influence recruitment decisions. Officers differ over gifts and payments.
 

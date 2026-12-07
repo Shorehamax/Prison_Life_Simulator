@@ -281,6 +281,7 @@ public:
     std::string mapAction(int command);
     std::string operationAction(int code);
     std::string operationBarrier() const;
+    std::string operationBoardAccessReason() const;
     bool operationKnows(int room) const;
     bool operationFollows(int actor) const;
     bool operationHas(int actor,int item) const;
@@ -643,6 +644,7 @@ private:
     void mapRemember();
     PrisonMap atlas_;
     friend struct Verification;
+    friend struct UiVerification;
     void log(Kind kind,Request request={},int detail=0);
     unsigned random(unsigned bound);
     void speak(std::string_view channel,std::string_view subject,std::string_view condition,

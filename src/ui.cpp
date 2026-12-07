@@ -1637,7 +1637,17 @@ void Interface::lockerPanel(const Game& g,const Screen& ui,Rect b) {
     constexpr std::array sections{"Belongings","Food & drink","Wardrobe","Clinic reports"};
     if(!shop) {
         const bool board=g.plan().enabled;const float tabWidth=board ? (w-20)/5 : (w-15)/4;
-        if(board) button({x+4*(tabWidth+5),y+73,tabWidth,28},"Plan board",Command::PlanBoard,0,false,true);
+        if(board) {
+            const bool locked=g.confined() || g.atWork() || g.publicPlace()!=PublicPlace::Cell ||
+                (g.prisonMap().board.enabled && !g.operationBoardAccessReason().empty());
+            const Rect tab{x+4*(tabWidth+5),y+73,tabWidth,28};
+            if(!locked) button(tab,"Plan board",Command::PlanBoard,0,false,true);
+            else {
+                round(tab,6,ink(0xd7d7cc));
+                label(tab.x+(tab.w-measure("Board locked",12,1))*.5f,tab.y+18,"Board locked",12,faded,1);
+                if(g.confined()) label(x,y+120,"Board locked until "+timestamp(g.confinementEnd(),g.minuteSteps()),12,reddish,1);
+            }
+        }
         for(int i=0;i<4;++i) button({x+i*(tabWidth+5),y+73,tabWidth,28},sections[i],Command::LockerTab,i,ui.lockerTab==i,true);
     } else if(!g.storageEnabled()) label(x,y+90,"Clothing counter / Workwear, spares and better finishes",13,dark,1);
     if(g.storageEnabled()) {
